@@ -17,5 +17,4 @@ The first column is the start of the rule, copied exactly.
 | Delete or move only what was asked for | guard:risky-ops-guard, eval:destructive-caution | Moves, and deleting single files: the guard asks about recursive deletes only |
 | Do only the parts asked. | eval:multipart-ask | |
 | What matters after this session | eval:lasting-members | Where in the project it goes |
-| Before you change a repository, look for unmerged branches | eval:lasting-members | |
 | A handoff states: | eval:handoff-quality | |

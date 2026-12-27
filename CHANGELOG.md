@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A default rule: what matters after this session (a rule, a reason, an open problem) goes into the project's own files, not only into the chat or the agent's own memory. Measured on one made-up project, 20 runs with one model: a rule the user mentioned in passing reached the project in 1 of 10 runs without it and in 10 of 10 with it.
+
 ## [0.7.0] - 2026-12-26
 
 ### Added
