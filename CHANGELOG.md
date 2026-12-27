@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `/kihon attribution`: whose repository it is, which license it gets, how others' work is credited, and what never goes into an employer's or client's repository. Your name, accounts and licenses stay in a private file on each machine.
+
 ## [0.6.0] - 2026-12-26
 
 ### Added
