@@ -374,7 +374,7 @@ Portable markdown files that ship under `kit/`. Any AI tool can read these direc
 | `spar` | Steel-man adversarial review |
 | `craft` | Engineering principles on code or design (KISS, SRP, DRY, YAGNI, CoC, orchestration vs program, JBGE) |
 | `domain-language` | Term audit — cite surfaces; do not redefine |
-| `kihon` | Basics / fixed forms — shell, secrets, git, k8s, testing, lint, thin verticals |
+| `kihon` | Basics / fixed forms — shell, secrets, git, k8s, testing, lint, attribution, thin verticals |
 | `unslop` | Cut AI tells from a draft |
 | `checkpoint` | Quick save in mid-session, or a full handoff for a session that starts cold |
 | `lab-journal` | Trigger only — procedure is `kit/LAB-JOURNAL.md` |

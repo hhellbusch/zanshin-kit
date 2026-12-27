@@ -2,8 +2,9 @@
 name: kihon
 description: >
   Basics / fixed forms (基本): shell, secrets, vault, sql, git, k8s, testing,
-  lint, ansible, helm, kustomize, python, typescript, structured edit. Use when
-  the user says /kihon or asks for strict mode, secret hygiene, or stack basics.
+  lint, ansible, helm, kustomize, python, typescript, structured edit. Use for
+  /kihon, strict mode, secret hygiene, stack basics, licenses, publishing a
+  repository, or copying, adapting or finishing someone else's code.
 argument-hint: "[domain] [optional path or topic]"
 ---
 
@@ -34,6 +35,7 @@ From `$ARGUMENTS` first token (or natural language), or infer from path:
 | `edit`, `anchor`, `structured-edit`, `insert` | `structured-edit.md` |
 | `secrets`, `secret`, `credential`, `token`, `.env` | `secrets.md` |
 | `vault` | `vault.md` |
+| `license`, `licence`, `attribution`, `copyright`, `credit`, `based on` | `attribution.md` |
 | `sql`, `database`, `db`, `migration` | `sql.md` |
 | `git`, `commit`, `rebase` | `git.md` |
 | `k8s`, `kubernetes`, `ocp`, `openshift`, `kubectl`, `oc`, `manifest` | `k8s-change.md` |

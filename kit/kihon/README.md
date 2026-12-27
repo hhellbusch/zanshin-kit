@@ -51,6 +51,7 @@ Add or keep a domain only if most of these hold:
 | K8s change | [`k8s-change.md`](k8s-change.md) | Blind apply; no undo; secrets in manifests |
 | Testing | [`testing.md`](testing.md) | Behavior change with no proof |
 | Lint / static check | [`lint.md`](lint.md) | Silent disables; merge red checks |
+| Attribution | [`attribution.md`](attribution.md) | Published without a license; others' work without credit; own name in a client's repo |
 
 ## Verticals (thin)
 
