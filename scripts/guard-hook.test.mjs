@@ -100,6 +100,28 @@ test("the shared case table gives the same decisions as pi", async () => {
 	});
 });
 
+test("auto mode: Claude Code judges kills and force-pushes; the hook still looks at deletes and commits", async () => {
+	const seen = { none: 0, ask: 0, deny: 0 };
+	await overCases(async (c) => {
+		const r = await runHook(guardHook, { ...bash(c.command, c.cwd), permission_mode: "auto" });
+		assertContract(r);
+		const want = c.guards?.some((g) => g === "secrets-guard" || g === "risky-ops-guard") ? c.expect : "none";
+		assert.equal(decisionOf(r), want, c.command);
+		seen[want]++;
+	});
+	// an "ask" skips Claude Code's own check, so it names everything in the command
+	const both = await runHook(guardHook, { ...bash("rm -rf src && git push --force && kill 1234"), permission_mode: "auto" });
+	assert.equal(decisionOf(both), "ask");
+	for (const guard of ["risky-ops-guard", "git-force-push-guard", "process-guard"]) assert.match(both.stdout, new RegExp(guard));
+	assert.ok(seen.deny > 0 && seen.ask > 0 && seen.none > 0, JSON.stringify(seen));
+});
+
+test("every other mode, and a mode that is missing or unknown, asks as before", async () => {
+	for (const permission_mode of ["default", "plan", "acceptEdits", "dontAsk", "bypassPermissions", "Auto", "", undefined, ["auto"]]) {
+		assert.equal(decisionOf(await runHook(guardHook, { ...bash("git push --force"), permission_mode })), "ask", String(permission_mode));
+	}
+});
+
 test("a deny names the file and the fix, and does not repeat the credential", async () => {
 	const c = prepareCases().find((x) => x.expect === "deny");
 	const { json } = await runHook(guardHook, bash(c.command, c.cwd));
@@ -163,6 +185,9 @@ test("broken: a crash asks about anything the guards cover, and only warns about
 		assertContract(ls);
 		assert.equal(decisionOf(ls), "none");
 		assert.match(ls.json.systemMessage, /the guard failed .* was not checked/);
+		const inAuto = async (command) => runHook(guardHook, { ...bash(command), permission_mode: "auto" }, { dir });
+		for (const command of ["kill 1234", "git push --force"]) assert.equal(decisionOf(await inAuto(command)), "none", command);
+		for (const command of ["rm -rf build", "git commit -m x"]) assert.equal(decisionOf(await inAuto(command)), "ask", command);
 		const check = await runHook(checkHook, {}, { dir });
 		assert.match(check.json.systemMessage, /guards are broken: .*(?:boom|Cannot find module)/);
 	}

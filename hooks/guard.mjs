@@ -13,6 +13,13 @@
  * Never "allow": that would skip the user's own permission prompt. Silence
  * means "no objection", and Claude Code's normal permission flow decides.
  *
+ * In auto mode (`permission_mode` "auto") Claude Code itself judges kills and
+ * force-pushes, with the conversation in view. An "ask" from here would skip that
+ * and hold the session until somebody answers, so there the hook stays silent
+ * when it has nothing else to object to. It still asks about deletes: Claude Code
+ * runs an `rm` inside the working directory without judging it (seen in 2.1.358,
+ * whose debug log says "Skipping auto mode classifier").
+ *
  * When the guard itself breaks, it must neither stop all work nor fail
  * quietly:
  *   - node missing or too old to load TypeScript: reported at session start
@@ -30,6 +37,9 @@
 
 /** Every command name or git subcommand a guard can flag. Only used when the parser is unavailable. */
 const MENTIONS = /\b(?:rm|chmod|shred|dd|mkfs|truncate|pkill|killall|fuser|kill|push|commit)\b|-delete\b/;
+/** Objections Claude Code judges itself in auto mode, and the operations left to look for there. */
+const LEFT_TO_AUTO = /^(?:process-guard|git-force-push-guard): /;
+const MENTIONS_AUTO = /\b(?:rm|chmod|shred|dd|mkfs|truncate|commit)\b|-delete\b/;
 const UNATTENDED = "If nobody can approve this, do not look for a way around it: leave it undone and report it.";
 
 const emit = (output) => process.stdout.write(`${JSON.stringify(output)}\n`);
@@ -96,17 +106,19 @@ async function onToolCall(input) {
 	if (input.tool_name !== "Bash") return;
 	const command = input.tool_input?.command;
 	if (typeof command !== "string") return warn("the hook input has no command, so this call was not checked.");
+	const auto = input.permission_mode === "auto";
 	let findings;
 	try {
 		findings = await commandFindings(command, input.cwd ?? process.cwd());
 	} catch (err) {
 		if (cannotLoadTs(err)) return; // reported at session start
 		const broke = `the guard failed (${errorText(err)}), so this command was not checked.`;
-		if (MENTIONS.test(command)) decide("ask", `zanshin guards: ${broke} Read it before approving. ${UNATTENDED}`);
+		if ((auto ? MENTIONS_AUTO : MENTIONS).test(command)) decide("ask", `zanshin guards: ${broke} Read it before approving. ${UNATTENDED}`);
 		else warn(broke);
 		return;
 	}
 	if (findings.length === 0) return;
+	if (auto && findings.every(([, reason]) => LEFT_TO_AUTO.test(reason))) return;
 	const denied = findings.filter(([decision]) => decision === "deny");
 	if (denied.length > 0) decide("deny", denied.map(([, reason]) => reason).join("\n\n"));
 	else decide("ask", `${findings.map(([, reason]) => reason).join("\n\n")}\n\n${UNATTENDED}`);

@@ -1,6 +1,6 @@
 {
   "name": "zanshin-kit",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Working-discipline skills, ground rules and guards for coding agents: Claude Code, Codex, Cursor and Pi.",
   "keywords": [
     "pi-package",

@@ -127,13 +127,15 @@ The plugin runs four of the guards below before every `Bash` call (and every she
 
 Everyday commands that will ask: `rm -rf out`, `find . -name '*.pyc' -delete`, `trap 'rm -rf "$tmp"' EXIT`, `kill 12345`, `git push --force-with-lease` after a rebase. A lone `rm -rf /tmp/some/path`, with or without `2>/dev/null`, does not. Nor does `rm -rf node_modules && npm ci`, when git ignores the folder: see [generated folders](#risky-ops-guard).
 
+**In auto mode the hook leaves kills and force-pushes to Claude Code,** which [judges them itself](https://code.claude.com/docs/en/permission-modes) with your conversation in view. An "ask" from this hook would skip that judgment and hold the session until somebody answers. The judge is a model, so its answer can differ from one time to the next. It is less strict than this hook about force-pushes to branches nobody shares, and an allow rule of your own, such as `Bash(git push *)`, skips it. When the same command also deletes something, the hook asks and names both. Deletes still ask: in auto mode Claude Code runs an `rm` inside the working directory without judging it (seen in version 2.1.358). Commits are checked in every mode.
+
 **The hook never answers "allow".** It asks, denies, or stays silent, and silence leaves your own [permission rules](https://code.claude.com/docs/en/permissions) in charge. It cannot approve anything you have not approved. An allow rule such as `Bash` does not switch it off either.
 
 **When nobody can answer:**
 
 | Where | What an "ask" does |
 |---|---|
-| Interactive session, auto mode included | shows the permission prompt |
+| Interactive session | shows the permission prompt |
 | Subagent, foreground or background | the prompt appears in your main session and names the subagent |
 | `claude -p`, `dontAsk` mode | the call is refused and Claude reads the reason, which tells it to report the step and not work around it. This is also true with `--dangerously-skip-permissions`. A run with a `--permission-prompt-tool` or an SDK callback asks that instead |
 
