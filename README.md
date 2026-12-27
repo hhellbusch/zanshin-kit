@@ -150,7 +150,7 @@ So an unattended job can delete a plain `rm -rf /tmp/...` path and the generated
 | `git` cannot say that a generated folder is ignored, or the checks take longer than 1 s | It asks |
 | The hook takes longer than 10 s | Claude Code goes on without it and says that the hook did not answer in time |
 
-It does not block on failure (`onFailure: "block"`), because a broken guard would then stop every command.
+When it fails, the command goes on (`onFailure: "continue"`): with `"block"`, a broken guard would stop every command.
 
 **What it does not catch.** It is a seat belt against mistakes, not a sandbox. It reads the command line and nothing else. Use [sandboxing](https://code.claude.com/docs/en/sandboxing) for enforcement. These run without a question:
 
