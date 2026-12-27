@@ -13,10 +13,12 @@
  * Never "allow": that would skip the user's own permission prompt. Silence
  * means "no objection", and Claude Code's normal permission flow decides.
  *
- * In auto mode (`permission_mode` "auto") Claude Code itself judges deletes,
- * kills and force-pushes, and it knows what the session made. An "ask" from here
- * would overrule that and hold the session until somebody answers. So there the
- * hook only looks at what a commit would contain.
+ * In auto mode (`permission_mode` "auto") Claude Code itself judges kills and
+ * force-pushes, and it knows what the session made. An "ask" from here would
+ * overrule that and hold the session until somebody answers, so there the hook
+ * leaves those two alone. It still asks about deletes: Claude Code runs an `rm`
+ * inside the working directory without judging it (seen in 2.1.358, whose debug
+ * log says "Skipping auto mode classifier").
  *
  * When the guard itself breaks, it must neither stop all work nor fail
  * quietly:
@@ -35,8 +37,8 @@
 
 /** Every command name or git subcommand a guard can flag. Only used when the parser is unavailable. */
 const MENTIONS = /\b(?:rm|chmod|shred|dd|mkfs|truncate|pkill|killall|fuser|kill|push|commit)\b|-delete\b/;
-/** The same for auto mode, where only commits are looked at. */
-const MENTIONS_COMMIT = /\bcommit\b/;
+/** The same for auto mode, without kills and pushes. */
+const MENTIONS_AUTO = /\b(?:rm|chmod|shred|dd|mkfs|truncate|commit)\b|-delete\b/;
 const UNATTENDED = "If nobody can approve this, do not look for a way around it: leave it undone and report it.";
 
 const emit = (output) => process.stdout.write(`${JSON.stringify(output)}\n`);
@@ -76,11 +78,8 @@ async function commitFindings(scans) {
 }
 
 /** Every objection to a shell command, as [decision, reason]. */
-async function commandFindings(command, cwd, auto = false) {
+async function commandFindings(command, cwd, auto) {
 	const rules = await import("../lib/shell-command.ts");
-	const scans = rules.commitScans(command, cwd);
-	const commit = scans.length > 0 ? await commitFindings(scans) : [];
-	if (auto) return commit;
 	const findings = [];
 	const risky = rules.detectRiskyOp(command);
 	if (risky && !rules.scratchDeleteAllowed(command) && !rules.generatedDeleteAllowed(command, cwd)) {
@@ -88,15 +87,17 @@ async function commandFindings(command, cwd, auto = false) {
 			"(Two forms do not ask: a plain `rm -rf /tmp/some/path`, alone on the line, and a command that starts with `rm -rf` of folders in this repository " +
 			"that git ignores and that are named build, dist, target, node_modules, __pycache__ or .pytest_cache, .mypy_cache, .ruff_cache.)"]);
 	}
-	const kill = rules.detectKill(command);
+	const kill = !auto && rules.detectKill(command);
 	if (kill) {
 		findings.push(["ask", `process-guard: ${kill}. This ends processes that may not be yours. ` +
 			"(For a background task you started, use the task-stop tool; `kill %1` and `kill -0 PID` do not ask, " +
 			"nor, in the same call, `kill $!` after `command &` or `kill $pid` after `command & pid=$!`.)"]);
 	}
-	const push = rules.detectForcePush(command);
+	const push = !auto && rules.detectForcePush(command);
 	if (push) findings.push(["ask", `git-force-push-guard: ${push}. Others may have work based on the old history.`]);
-	return [...findings, ...commit];
+	const scans = rules.commitScans(command, cwd);
+	if (scans.length > 0) findings.push(...(await commitFindings(scans)));
+	return findings;
 }
 
 async function onToolCall(input) {
@@ -111,7 +112,7 @@ async function onToolCall(input) {
 	} catch (err) {
 		if (cannotLoadTs(err)) return; // reported at session start
 		const broke = `the guard failed (${errorText(err)}), so this command was not checked.`;
-		if ((auto ? MENTIONS_COMMIT : MENTIONS).test(command)) decide("ask", `zanshin guards: ${broke} Read it before approving. ${UNATTENDED}`);
+		if ((auto ? MENTIONS_AUTO : MENTIONS).test(command)) decide("ask", `zanshin guards: ${broke} Read it before approving. ${UNATTENDED}`);
 		else warn(broke);
 		return;
 	}
