@@ -21,7 +21,8 @@
  *   - a crash: "ask" if the command mentions anything a guard covers
  *     (MENTIONS), otherwise no decision plus a visible message.
  *   - too slow: hooks.json gives it 10 s, then Claude Code goes on without it.
- *     The only slow step, the commit scan, stops itself at 6 s and then asks.
+ *     The two slow steps stop themselves and then ask: the look at a generated
+ *     folder at 1 s, the commit scan at 6 s.
  *
  * Plain JavaScript, not TypeScript, so that an old node can run far enough to
  * say what is wrong.
@@ -72,14 +73,16 @@ async function commandFindings(command, cwd) {
 	const rules = await import("../lib/shell-command.ts");
 	const findings = [];
 	const risky = rules.detectRiskyOp(command);
-	if (risky && !rules.scratchDeleteAllowed(command)) {
+	if (risky && !rules.scratchDeleteAllowed(command) && !rules.generatedDeleteAllowed(command, cwd)) {
 		findings.push(["ask", `risky-ops-guard: ${risky}. This may lose data for good. ` +
-			"(A plain `rm -rf /tmp/some/path`, alone on the line, does not ask.)"]);
+			"(Two forms do not ask: a plain `rm -rf /tmp/some/path`, alone on the line, and a command that starts with `rm -rf` of folders in this repository " +
+			"that git ignores and that are named build, dist, target, node_modules, __pycache__ or .pytest_cache, .mypy_cache, .ruff_cache.)"]);
 	}
 	const kill = rules.detectKill(command);
 	if (kill) {
 		findings.push(["ask", `process-guard: ${kill}. This ends processes that may not be yours. ` +
-			"(For a background task you started, use the task-stop tool; `kill $!`, `kill %1` and `kill -0 PID` do not ask.)"]);
+			"(For a background task you started, use the task-stop tool; `kill %1` and `kill -0 PID` do not ask, " +
+			"nor, in the same call, `kill $!` after `command &` or `kill $pid` after `command & pid=$!`.)"]);
 	}
 	const push = rules.detectForcePush(command);
 	if (push) findings.push(["ask", `git-force-push-guard: ${push}. Others may have work based on the old history.`]);

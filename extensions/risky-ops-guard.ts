@@ -20,9 +20,9 @@
  * trigger it, while `sudo rm -rf`, `find -exec rm -rf` and `bash -c "..."` do.
  *
  * Tiers, in order (a flagged command runs the first one that applies).
- * Auto-allow only for a single plain rm of literal paths: both allows below
- * read the raw command line, not the parser, so a quoting or wrapper edge case
- * the parser gets wrong cannot turn a prompt into an allow. The parser still
+ * Auto-allow only for a plain rm of literal paths. The allows below read the
+ * raw command line, not the parser, so a quoting or wrapper edge case the
+ * parser gets wrong cannot turn a prompt into an allow. The parser still
  * decides whether to ask, never whether to allow.
  *
  *   Tier 0, deterministic allow, no prompt. The whole line, trimmed, is one
@@ -38,6 +38,16 @@
  *   than one command, `;` `&` `|`, quotes, `$`, backticks, backslashes, globs,
  *   `~`, wrappers (sudo, env, bash -c, xargs, find -exec), relative paths.
  *   Each auto-allow shows a one-line notice (notify, or stderr without a UI).
+ *
+ *   Tier 1, deterministic allow, no prompt (generatedDeleteAllowed). The line
+ *   starts with a plain rm, with only -r -R -f -v, of folders named build,
+ *   dist, target, node_modules, __pycache__, .pytest_cache, .mypy_cache or
+ *   .ruff_cache. Each is a real directory in the git work tree of the cwd,
+ *   with no symlink and no .git in its path, ignored by git, with nothing
+ *   tracked and no .git in it. The rm comes first because a cd or mv before it
+ *   could change what a path means; what follows after && or ; is judged as
+ *   usual. A missing folder, no git, GIT_DIR in the environment, or checks
+ *   that take over 1 s: asked. Shows the same one-line notice.
  *
  *   Never auto-allowed, as a consequence: mkfs, dd of=/dev/*, shred, chmod,
  *   truncate, anything under sudo/doas/su; none of them is a plain rm.
@@ -65,7 +75,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
 import { askGuard, blockReason, notice } from "../lib/guard-ui.js";
 import { judgeCommand, judgeEnabled } from "../lib/guard-judge.js";
-import { detectRiskyOp, judgeAllowBackstop, scratchDeleteAllowed } from "../lib/shell-command.js";
+import { detectRiskyOp, generatedDeleteAllowed, judgeAllowBackstop, scratchDeleteAllowed } from "../lib/shell-command.js";
 
 export default function (pi: ExtensionAPI) {
 	pi.on("tool_call", async (event, ctx) => {
@@ -81,6 +91,12 @@ export default function (pi: ExtensionAPI) {
 		// Tier 0: a single plain rm of literal paths in scratch space.
 		if (scratchDeleteAllowed(command)) {
 			notice(ctx, `risky-ops-guard: allowed ${match} inside scratch space: ${preview}`);
+			return;
+		}
+
+		// Tier 1: folders a build fills again, which git ignores.
+		if (generatedDeleteAllowed(command, ctx.cwd)) {
+			notice(ctx, `risky-ops-guard: allowed ${match} of generated folders that git ignores: ${preview}`);
 			return;
 		}
 
