@@ -2,9 +2,9 @@
 name: kihon
 description: >
   Basics / fixed forms (基本): shell, secrets, vault, sql, git, k8s, testing,
-  lint, ansible, helm, kustomize, python, typescript, attribution. Use when the
-  user says /kihon, asks for strict mode, secret hygiene or stack basics, needs
-  a license, or publishes a repository.
+  lint, ansible, helm, kustomize, python, typescript, structured edit,
+  attribution. Use when the user says /kihon, asks for strict mode, secret
+  hygiene or stack basics, needs a license, or publishes a repository.
 argument-hint: "[domain] [optional path or topic]"
 ---
 
