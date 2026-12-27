@@ -2,7 +2,7 @@
 
 > Portable reference derived from Scott Ambler's [Agile Modeling](https://agilemodeling.com/) and [Agile Data](https://agiledata.org/) work (Ambysoft). Judgment aids for **what to produce, for whom, when, and when to stop** — not a documentation methodology.
 
-Part of the zanshin-pi-extension kit. For code-specific principles see `ENGINEERING-PRINCIPLES.md`. For framing and assumptions see `skills/shoshin/SKILL.md`.
+Part of zanshin-kit. For code-specific principles see `ENGINEERING-PRINCIPLES.md`. For framing and assumptions see `skills/shoshin/SKILL.md`.
 
 ---
 

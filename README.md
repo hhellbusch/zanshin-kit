@@ -9,10 +9,10 @@ Portable working-discipline skills for Claude Code and Codex (Cursor and Copilot
 ### Claude Code
 
 ```bash
-/plugin install zanshin --marketplace hhellbusch/zanshin-pi-extension
+/plugin install zanshin --marketplace hhellbusch/zanshin-kit
 ```
 
-On Claude Code older than 2.1.275, add the marketplace first: `/plugin marketplace add hhellbusch/zanshin-pi-extension`, then `/plugin install zanshin@zanshin-kit`. Or try a local checkout for one session: `claude --plugin-dir /path/to/zanshin-pi-extension`.
+On Claude Code older than 2.1.275, add the marketplace first: `/plugin marketplace add hhellbusch/zanshin-kit`, then `/plugin install zanshin@zanshin-kit`. Or try a local checkout for one session: `claude --plugin-dir /path/to/zanshin-kit`.
 
 The plugin ships the skills and a `SessionStart` hook that loads [`kit/L0.md`](kit/L0.md), about 160 words of default practice (verify before saying done, check the premise, push back on unsafe asks, careful deletes, real handoffs). Nothing else needs to go in `CLAUDE.md`. If you pasted zanshin text into `CLAUDE.md` before, remove it, or you will load it twice.
 
@@ -25,7 +25,7 @@ This repo is a skills-only Codex plugin. `skills/` is the only skill tree. Pi ho
 Repo-root marketplace path `./` needs Codex 0.142 or newer ([openai/codex#17066](https://github.com/openai/codex/issues/17066), fixed in [PR 28771](https://github.com/openai/codex/pull/28771)).
 
 ```bash
-codex plugin marketplace add https://github.com/hhellbusch/zanshin-pi-extension.git
+codex plugin marketplace add https://github.com/hhellbusch/zanshin-kit.git
 codex plugin list
 codex plugin add zanshin@zanshin-kit
 ```
@@ -33,7 +33,7 @@ codex plugin add zanshin@zanshin-kit
 Local checkout:
 
 ```bash
-codex plugin marketplace add /path/to/zanshin-pi-extension
+codex plugin marketplace add /path/to/zanshin-kit
 codex plugin add zanshin@zanshin-kit
 ```
 
@@ -55,8 +55,8 @@ Place this repo at `~/.cursor/plugins/local/zanshin` (or load it from Customize)
 ### Pi adapter
 
 ```bash
-pi install git:https://github.com/hhellbusch/zanshin-pi-extension.git
-pi install git:https://github.com/hhellbusch/zanshin-pi-extension.git#<40-char-sha>
+pi install git:https://github.com/hhellbusch/zanshin-kit.git
+pi install git:https://github.com/hhellbusch/zanshin-kit.git#<40-char-sha>
 ```
 
 Pin a commit when you can. The sections **Pi adapter — commands**, **Auto-behaviors**, and **Guard extensions** apply only after a Pi install. Claude Code has its own [guard section](#guards-in-claude-code).
@@ -403,7 +403,7 @@ Older TÂCHES-imported packs (`research-*`, twelve `consider-*` stubs, `ask-me-q
 
 ```bash
 # Add skills (one-time per machine or project)
-/skills add <path-to-zanshin-pi-extension>/skills/
+/skills add <path-to-zanshin-kit>/skills/
 ```
 
 Paste [`kit/L0.md`](kit/L0.md) into `~/.copilot/copilot-instructions.md` or the project's `AGENTS.md`. The guards run only in Pi and Claude Code.
@@ -417,7 +417,7 @@ Both installs are at the top of this file. Claude Code has [its own guards](#gua
 ## Using as a git submodule
 
 ```bash
-git submodule add https://github.com/hhellbusch/zanshin-pi-extension.git submodules/zanshin-pi-extension
+git submodule add https://github.com/hhellbusch/zanshin-kit.git submodules/zanshin-kit
 git submodule update --init --recursive
 ```
 

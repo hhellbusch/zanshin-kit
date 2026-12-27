@@ -1,7 +1,7 @@
 {
-  "name": "zanshin-pi-extension",
+  "name": "zanshin-kit",
   "version": "0.8.0",
-  "description": "Zanshin L0 for Pi (always-on system prompt) plus bundled kit markdown under kit/ (WORKING-STYLE, STYLE, template).",
+  "description": "Working-discipline skills, ground rules and guards for coding agents: Claude Code, Codex, Cursor and Pi.",
   "keywords": [
     "pi-package",
     "pi-extension",
@@ -13,11 +13,11 @@
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hhellbusch/zanshin-pi-extension.git"
+    "url": "git+https://github.com/hhellbusch/zanshin-kit.git"
   },
-  "homepage": "https://github.com/hhellbusch/zanshin-pi-extension#readme",
+  "homepage": "https://github.com/hhellbusch/zanshin-kit#readme",
   "bugs": {
-    "url": "https://github.com/hhellbusch/zanshin-pi-extension/issues"
+    "url": "https://github.com/hhellbusch/zanshin-kit/issues"
   },
   "files": [
     "extensions",

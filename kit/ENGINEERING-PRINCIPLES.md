@@ -2,7 +2,7 @@
 
 Guiding principles for making engineering tradeoffs. These are judgment aids, not rigid rules — they exist to help reason about design decisions, not to mandate specific outcomes.
 
-Part of the zanshin-pi-extension kit. Ambient craft posture lives in the consumer's always-on context; invoked depth is `skills/craft/SKILL.md`. Stance map and framework borrowings: `DESIGN-PHILOSOPHY.md`.
+Part of zanshin-kit. Ambient craft posture lives in the consumer's always-on context; invoked depth is `skills/craft/SKILL.md`. Stance map and framework borrowings: `DESIGN-PHILOSOPHY.md`.
 
 **Lens index:** DRY · KISS · SRP · Leave it better (kaizen) · YAGNI · **Convention over configuration** · Phases · **Orchestration vs program** · **Shared change scope** · (JBGE/TAGRI via artifact discipline)
 

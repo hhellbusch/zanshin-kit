@@ -56,7 +56,7 @@ Run in the consumer harness you care about (Pi slash, Cursor skill, Codex plugin
 
 ## S5 — Cold kit (no Field Notes lore)
 
-**Setup:** Clone or open **only** `zanshin-pi-extension` (no parent `AGENTS.md`).
+**Setup:** Clone or open **only** `zanshin-kit` (no parent `AGENTS.md`).
 
 **Invoke:** “Spar this approach” on a one-paragraph design in the repo README.
 

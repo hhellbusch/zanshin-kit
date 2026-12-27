@@ -18,7 +18,7 @@ Safe iteration on Pi extensions without hitting cache staleness, loader errors, 
 - The cache is NOT automatically synced with the submodule — it drifts. This is the single most common failure mode in Pi extension development.
 - `submodules/paude-pi-extension/extensions/pi-extension-guard.ts` blocks `git push` to Pi extension repos unless `npm test` passes (`test:core` plus `test:pi`: surface, planning, tsc, jiti)
 
-## Repository layout (shared by zanshin-pi-extension and paude-pi-extension)
+## Repository layout (shared by zanshin-kit and paude-pi-extension)
 
 ```
 submodules/<name>/
@@ -155,7 +155,7 @@ If any of these fail, **do not push**. Fix the errors and re-run. The push guard
 The most common post-pull flow: fetch updates into the Pi cache and reload.
 
 ```bash
-# Quick pull — defaults to zanshin-pi-extension
+# Quick pull — defaults to zanshin-kit
 git -C ~/.pi/agent/git/github.com/hhellbusch/<name> pull origin main
 
 # Verify it's current
