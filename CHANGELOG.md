@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The repository is now called `zanshin-kit`; it was `zanshin-pi-extension`. It serves Claude Code, Codex and Cursor as well as Pi. The old address forwards to the new one, so installed copies keep working.
+
 ## [0.8.0] - 2026-12-27
 
 ### Added

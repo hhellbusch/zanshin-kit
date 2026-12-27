@@ -6,8 +6,8 @@
     "name": "Henry Hellbusch",
     "url": "https://github.com/hhellbusch"
   },
-  "homepage": "https://github.com/hhellbusch/zanshin-pi-extension#readme",
-  "repository": "https://github.com/hhellbusch/zanshin-pi-extension.git",
+  "homepage": "https://github.com/hhellbusch/zanshin-kit#readme",
+  "repository": "https://github.com/hhellbusch/zanshin-kit.git",
   "license": "MIT",
   "keywords": ["zanshin", "working-style", "spar", "shoshin", "kaeshi", "yomi", "craft", "kihon", "checkpoint"],
   "skills": "./skills/",
@@ -18,7 +18,7 @@
     "developerName": "Henry Hellbusch",
     "category": "Productivity",
     "capabilities": ["Interactive", "Write"],
-    "websiteURL": "https://github.com/hhellbusch/zanshin-pi-extension",
+    "websiteURL": "https://github.com/hhellbusch/zanshin-kit",
     "defaultPrompt": [
       "Spar this approach before we commit",
       "Kaeshi this goal — what guarantees failure?",

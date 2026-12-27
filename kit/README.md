@@ -1,6 +1,6 @@
 # Zanshin kit (bundled)
 
-These markdown files ship with **zanshin-pi-extension** for Pi and for git checkouts.
+These markdown files ship with **zanshin-kit** for Pi and for git checkouts.
 
 | File | Purpose |
 |------|---------|

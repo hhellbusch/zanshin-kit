@@ -6,8 +6,8 @@
   "author": {
     "name": "Henry Hellbusch"
   },
-  "homepage": "https://github.com/hhellbusch/zanshin-pi-extension#readme",
-  "repository": "https://github.com/hhellbusch/zanshin-pi-extension",
+  "homepage": "https://github.com/hhellbusch/zanshin-kit#readme",
+  "repository": "https://github.com/hhellbusch/zanshin-kit",
   "license": "MIT",
   "keywords": ["zanshin", "working-style", "shoshin", "craft", "checkpoint"],
   "skills": "./skills/"
