@@ -1,6 +1,7 @@
 # Attribution (copy to ~/.config/zanshin/attribution.md)
 
-- Name in copyright lines: Your Name
+- Name, only where a license text needs one (MIT, BSD): Your Name
+- Credit I ask for: a link back
 - My own accounts: github.com/your-account
 - Code: Apache-2.0
 - Texts, slides, pictures: CC-BY-4.0
