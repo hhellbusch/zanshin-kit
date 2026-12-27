@@ -7,10 +7,10 @@ Pitfall: work goes out without a license, so nobody may use it, or it carries so
 1. **Whose repository?** Look at the remote. It is the user's own only if its owner is listed in `~/.config/zanshin/attribution.md`. No such file or no remote: ask.
 2. **An employer's or client's repository:** never add a license, a copyright line or the user's name. Their rules decide; name what is missing and ask.
 3. **The user's own, new or going public:** add the license from that file, complete and unchanged. Code gets a software license, texts may get a Creative Commons one. The package file says the same.
-4. **Bringing in others' work:** keep their license and notices. Say where it came from: link, version or commit, license. No license there means no permission: link to it, don't copy it.
-5. **Taking an open pattern into closed work:** one line in the README or beside the files: `Based on <link> at <commit>, <license>.` It shows later what was open before the work began.
-6. **Taking a lesson from closed work into the open:** the problem in general words, written anew. No files, names, numbers or pasted notes.
-7. **What AI wrote is said,** the way the repository already does it (disclosure page, commit trailer).
+4. **Others' files:** keep their license and notices. Say where they came from: link, version or commit, license. No license there means no permission: link to it, don't copy it.
+5. **Carrying on a peer's work or idea:** build on their commits, so they stay the authors, and put your changes on top. Name and link them in the pull request, and as co-authors when it is squashed, with an address you have verified. If only the idea is theirs, one line is enough: `Idea: <name, link>. Changed here: <what>.` Offer the improvement back.
+6. **Between open and closed work:** an open pattern taken into closed work gets a line, `Based on <link> at <commit>, <license>.` It shows later what was open first. The other way, take only the problem in general words, written anew: no files, names, numbers or pasted notes.
+7. **What AI wrote is said,** the way the repository already does it (disclosure page, commit trailer). It never replaces a person's credit.
 8. **A license can't be taken back.** Ask before the first one, before a different one, and before one that restricts what people may use the work for: that is no longer open source.
 
 ## Exceptions
@@ -23,5 +23,6 @@ Throwaway code that never leaves the machine needs none of this.
 
 ## Related
 
+- Idea for the fifth point: the [`takeover`](https://github.com/t3dotgg/tstack/blob/main/skills/takeover/SKILL.md) skill in Theo's tstack (MIT). Changed here: ideas without code, and giving back.
 - Secrets: [`secrets.md`](secrets.md)
 - Saying what AI wrote: [`AI-DISCLOSURE.md`](../AI-DISCLOSURE.md)
