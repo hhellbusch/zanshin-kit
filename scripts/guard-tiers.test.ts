@@ -353,7 +353,7 @@ test("tier 1: no git, a failing git or a slow git asks, and soon", () => {
 test("tier 1: many targets or commands give up in time", () => {
 	const { dir } = madeRepo();
 	const started = Date.now();
-	for (const cmd of [`rm -rf${" build".repeat(30000)}`, "rm -rf build;".repeat(10000), `rm -rf x${" ".repeat(150000)}y`, `cat${" ".repeat(150000)}!; rm -rf build`]) {
+	for (const cmd of [`rm -rf${" build".repeat(30000)}`, "rm -rf build;".repeat(10000), `rm -rf x${" ".repeat(150000)}y`]) {
 		assert.ok(!tier1(cmd, dir), cmd.slice(0, 20));
 	}
 	assert.ok(Date.now() - started < 5000);

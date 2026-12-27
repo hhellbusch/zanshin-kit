@@ -10,7 +10,8 @@
  * `xargs` or nested in `bash -c` / $(...).
  *
  * Allowed without asking: `kill $!` and job specs (`kill %1`), which can only
- * name processes the agent's own shell started; `kill -0` (liveness probe);
+ * name processes the agent's own shell started (not `$!` after `(cmd &)`, which
+ * zsh reads as 0); `kill -0` (liveness probe);
  * `kill -l`; and `kill $pid` when the same command line started that process
  * with `command & pid=$!` and nothing else in it can set the variable
  * (jobVariable in lib/shell-command.ts). Matching is on parsed commands, so a

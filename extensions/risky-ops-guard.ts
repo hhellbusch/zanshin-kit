@@ -39,17 +39,15 @@
  *   `~`, wrappers (sudo, env, bash -c, xargs, find -exec), relative paths.
  *   Each auto-allow shows a one-line notice (notify, or stderr without a UI).
  *
- *   Tier 1, deterministic allow, no prompt (generatedDeleteAllowed). Every
- *   recursive delete in the line is a plain rm, with only -r -R -f -v, of
- *   folders named build, dist, target, node_modules, __pycache__,
- *   .pytest_cache, .mypy_cache or .ruff_cache. Each is a real directory in the
- *   git work tree of the cwd, reached through no symlink, ignored by git, with
- *   nothing tracked and no .git in it. It may be joined to other commands with
- *   && or ;. Before the rm these must be ones that only read (cat, du, echo,
- *   ls, pwd, git status, git ls-files, git check-ignore), because a cd or mv
- *   could change what a path means. After it they are judged as usual. A
- *   missing folder, no git, GIT_DIR in the environment, or checks that take
- *   over 1 s: asked. Shows the same one-line notice.
+ *   Tier 1, deterministic allow, no prompt (generatedDeleteAllowed). The line
+ *   starts with a plain rm, with only -r -R -f -v, of folders named build,
+ *   dist, target, node_modules, __pycache__, .pytest_cache, .mypy_cache or
+ *   .ruff_cache. Each is a real directory in the git work tree of the cwd,
+ *   with no symlink and no .git in its path, ignored by git, with nothing
+ *   tracked and no .git in it. The rm comes first because a cd or mv before it
+ *   could change what a path means; what follows after && or ; is judged as
+ *   usual. A missing folder, no git, GIT_DIR in the environment, or checks
+ *   that take over 1 s: asked. Shows the same one-line notice.
  *
  *   Never auto-allowed, as a consequence: mkfs, dd of=/dev/*, shred, chmod,
  *   truncate, anything under sudo/doas/su; none of them is a plain rm.

@@ -75,7 +75,7 @@ async function commandFindings(command, cwd) {
 	const risky = rules.detectRiskyOp(command);
 	if (risky && !rules.scratchDeleteAllowed(command) && !rules.generatedDeleteAllowed(command, cwd)) {
 		findings.push(["ask", `risky-ops-guard: ${risky}. This may lose data for good. ` +
-			"(Two forms do not ask: a plain `rm -rf /tmp/some/path`, alone on the line, and `rm -rf` of folders in this repository " +
+			"(Two forms do not ask: a plain `rm -rf /tmp/some/path`, alone on the line, and a command that starts with `rm -rf` of folders in this repository " +
 			"that git ignores and that are named build, dist, target, node_modules, __pycache__ or .pytest_cache, .mypy_cache, .ruff_cache.)"]);
 	}
 	const kill = rules.detectKill(command);
