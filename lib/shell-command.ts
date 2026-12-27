@@ -61,6 +61,8 @@ const WRAPPERS = new Map<string, WrapperOptions>(Object.entries({
 	nice: { valued: "n", longValued: ["adjustment"] },
 	ionice: { flags: "t", valued: "cnp", longFlags: ["ignore"], longValued: ["class", "classdata"] },
 	nohup: {},
+	noglob: {}, // zsh
+	nocorrect: {},
 	setsid: { flags: "cfw", longFlags: ["ctty", "fork", "wait"] },
 	command: { flags: "p" },
 	builtin: {},

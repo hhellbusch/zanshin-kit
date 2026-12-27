@@ -43,6 +43,8 @@ const inMade = (expect, ...commands) =>
 export const CASES = [
 	...ask(
 		"risky-ops-guard",
+		"noglob rm -rf src",
+		"nocorrect rm -rf src",
 		"rm -rf build/",
 		"rm -r build",
 		"rm -r -f build",
@@ -137,6 +139,7 @@ export const CASES = [
 	),
 	...ask(
 		"process-guard",
+		"noglob kill 1234",
 		"pkill -f node",
 		"killall node",
 		"fuser -k 3000/tcp",

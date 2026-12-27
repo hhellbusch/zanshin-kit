@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `process-guard` asks about a process group after a signal or a target: in `kill -9 -1 $!` and `kill $! -1` it read `-1` as the signal and passed.
 - `process-guard` asks about `kill $!` unless the same call has started a job before it in the same shell. Each call is a new shell, and without a job zsh reads `$!` as 0, which is the whole process group. So `server &` in one call and `kill $!` in the next now asks, and so does `(server &); kill $!`.
 - An empty substitution in front, as in ``` ``rm -rf src ```, no longer hides a command.
+- zsh's `noglob` and `nocorrect` in front no longer hide a command.
 - A long run of spaces in an `rm` line no longer takes seconds to read.
 
 ## [0.6.0] - 2026-12-26
