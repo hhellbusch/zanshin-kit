@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-27
+
 ### Changed
 
+- Guards in Claude Code's auto mode: the hook no longer asks about deletes, kills and force-pushes. Claude Code judges those itself there, and a hook that asks overrules it and holds the session until somebody answers. The credential check on commits stays. Every other mode, and Pi, ask as before.
 - The repository is now called `zanshin-kit`; it was `zanshin-pi-extension`. It serves Claude Code, Codex and Cursor as well as Pi. The old address forwards to the new one, so installed copies keep working.
 
 ## [0.8.0] - 2026-12-27

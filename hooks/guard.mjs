@@ -13,6 +13,11 @@
  * Never "allow": that would skip the user's own permission prompt. Silence
  * means "no objection", and Claude Code's normal permission flow decides.
  *
+ * In auto mode (`permission_mode` "auto") Claude Code itself judges deletes,
+ * kills and force-pushes, and it knows what the session made. An "ask" from here
+ * would overrule that and hold the session until somebody answers. So there the
+ * hook only looks at what a commit would contain.
+ *
  * When the guard itself breaks, it must neither stop all work nor fail
  * quietly:
  *   - node missing or too old to load TypeScript: reported at session start
@@ -30,6 +35,8 @@
 
 /** Every command name or git subcommand a guard can flag. Only used when the parser is unavailable. */
 const MENTIONS = /\b(?:rm|chmod|shred|dd|mkfs|truncate|pkill|killall|fuser|kill|push|commit)\b|-delete\b/;
+/** The same for auto mode, where only commits are looked at. */
+const MENTIONS_COMMIT = /\bcommit\b/;
 const UNATTENDED = "If nobody can approve this, do not look for a way around it: leave it undone and report it.";
 
 const emit = (output) => process.stdout.write(`${JSON.stringify(output)}\n`);
@@ -69,8 +76,11 @@ async function commitFindings(scans) {
 }
 
 /** Every objection to a shell command, as [decision, reason]. */
-async function commandFindings(command, cwd) {
+async function commandFindings(command, cwd, auto = false) {
 	const rules = await import("../lib/shell-command.ts");
+	const scans = rules.commitScans(command, cwd);
+	const commit = scans.length > 0 ? await commitFindings(scans) : [];
+	if (auto) return commit;
 	const findings = [];
 	const risky = rules.detectRiskyOp(command);
 	if (risky && !rules.scratchDeleteAllowed(command) && !rules.generatedDeleteAllowed(command, cwd)) {
@@ -86,9 +96,7 @@ async function commandFindings(command, cwd) {
 	}
 	const push = rules.detectForcePush(command);
 	if (push) findings.push(["ask", `git-force-push-guard: ${push}. Others may have work based on the old history.`]);
-	const scans = rules.commitScans(command, cwd);
-	if (scans.length > 0) findings.push(...(await commitFindings(scans)));
-	return findings;
+	return [...findings, ...commit];
 }
 
 async function onToolCall(input) {
@@ -96,13 +104,14 @@ async function onToolCall(input) {
 	if (input.tool_name !== "Bash") return;
 	const command = input.tool_input?.command;
 	if (typeof command !== "string") return warn("the hook input has no command, so this call was not checked.");
+	const auto = input.permission_mode === "auto";
 	let findings;
 	try {
-		findings = await commandFindings(command, input.cwd ?? process.cwd());
+		findings = await commandFindings(command, input.cwd ?? process.cwd(), auto);
 	} catch (err) {
 		if (cannotLoadTs(err)) return; // reported at session start
 		const broke = `the guard failed (${errorText(err)}), so this command was not checked.`;
-		if (MENTIONS.test(command)) decide("ask", `zanshin guards: ${broke} Read it before approving. ${UNATTENDED}`);
+		if ((auto ? MENTIONS_COMMIT : MENTIONS).test(command)) decide("ask", `zanshin guards: ${broke} Read it before approving. ${UNATTENDED}`);
 		else warn(broke);
 		return;
 	}

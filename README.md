@@ -127,13 +127,15 @@ The plugin runs four of the guards below before every `Bash` call (and every she
 
 Everyday commands that will ask: `rm -rf out`, `find . -name '*.pyc' -delete`, `trap 'rm -rf "$tmp"' EXIT`, `kill 12345`, `git push --force-with-lease` after a rebase. A lone `rm -rf /tmp/some/path`, with or without `2>/dev/null`, does not. Nor does `rm -rf node_modules && npm ci`, when git ignores the folder: see [generated folders](#risky-ops-guard).
 
+**In auto mode only `secrets-guard` runs.** There [Claude Code judges risky commands itself](https://code.claude.com/docs/en/permission-modes), and it knows which files and processes the session made, which a hook reading one command line can't. An "ask" from this hook would overrule that judgment and hold the session until somebody answers. So the hook stays silent on deletes, kills and force-pushes when Claude Code reports auto mode, and still denies a commit with credentials in it. Two limits: Claude Code's judge is a model, so its answer can differ from one time to the next, and a narrow allow rule of your own, such as `Bash(git push *)`, skips it. If you want a question every time, add [ask rules](https://code.claude.com/docs/en/permissions), such as `Bash(git push --force*)`: they hold in auto mode too.
+
 **The hook never answers "allow".** It asks, denies, or stays silent, and silence leaves your own [permission rules](https://code.claude.com/docs/en/permissions) in charge. It cannot approve anything you have not approved. An allow rule such as `Bash` does not switch it off either.
 
 **When nobody can answer:**
 
 | Where | What an "ask" does |
 |---|---|
-| Interactive session, auto mode included | shows the permission prompt |
+| Interactive session | shows the permission prompt. In auto mode only `secrets-guard` can ask |
 | Subagent, foreground or background | the prompt appears in your main session and names the subagent |
 | `claude -p`, `dontAsk` mode | the call is refused and Claude reads the reason, which tells it to report the step and not work around it. This is also true with `--dangerously-skip-permissions`. A run with a `--permission-prompt-tool` or an SDK callback asks that instead |
 

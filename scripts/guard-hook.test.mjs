@@ -100,6 +100,25 @@ test("the shared case table gives the same decisions as pi", async () => {
 	});
 });
 
+test("auto mode: Claude Code judges deletes, kills and force-pushes; the hook only looks at commits", async () => {
+	const seen = { none: 0, ask: 0, deny: 0 };
+	await overCases(async (c) => {
+		const r = await runHook(guardHook, { ...bash(c.command, c.cwd), permission_mode: "auto" });
+		assertContract(r);
+		const want = c.expect === "deny" || c.guards.includes("secrets-guard") ? c.expect : "none";
+		assert.equal(decisionOf(r), want, c.command);
+		assert.doesNotMatch(r.stdout, /risky-ops-guard|process-guard|git-force-push-guard/);
+		seen[want]++;
+	});
+	assert.ok(seen.deny > 0 && seen.ask > 0 && seen.none > 0, JSON.stringify(seen));
+});
+
+test("every other mode, and a mode that is missing or unknown, asks as before", async () => {
+	for (const permission_mode of ["default", "plan", "acceptEdits", "dontAsk", "bypassPermissions", "Auto", "", undefined, ["auto"]]) {
+		assert.equal(decisionOf(await runHook(guardHook, { ...bash("rm -rf build"), permission_mode })), "ask", String(permission_mode));
+	}
+});
+
 test("a deny names the file and the fix, and does not repeat the credential", async () => {
 	const c = prepareCases().find((x) => x.expect === "deny");
 	const { json } = await runHook(guardHook, bash(c.command, c.cwd));
@@ -163,6 +182,9 @@ test("broken: a crash asks about anything the guards cover, and only warns about
 		assertContract(ls);
 		assert.equal(decisionOf(ls), "none");
 		assert.match(ls.json.systemMessage, /the guard failed .* was not checked/);
+		const inAuto = async (command) => runHook(guardHook, { ...bash(command), permission_mode: "auto" }, { dir });
+		assert.equal(decisionOf(await inAuto("rm -rf build")), "none");
+		assert.equal(decisionOf(await inAuto("git commit -m x")), "ask");
 		const check = await runHook(checkHook, {}, { dir });
 		assert.match(check.json.systemMessage, /guards are broken: .*(?:boom|Cannot find module)/);
 	}
