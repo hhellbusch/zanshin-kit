@@ -11,8 +11,10 @@
  *
  * Allowed without asking: `kill $!` and job specs (`kill %1`), which can only
  * name processes the agent's own shell started; `kill -0` (liveness probe);
- * `kill -l`. Matching is on parsed commands, so a commit message or grep
- * pattern that mentions pkill does not trigger the guard.
+ * `kill -l`; and `kill $pid` when the same command line started that process
+ * with `command & pid=$!` and nothing else in it can set the variable
+ * (jobVariable in lib/shell-command.ts). Matching is on parsed commands, so a
+ * commit message or grep pattern that mentions pkill does not trigger the guard.
  *
  * Own PIDs, also allowed (owner decision, 2026-12-25): a line that is one
  * plain `kill [signal] [--] PID...` where every PID is a strict descendant of

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `risky-ops-guard` no longer asks before `rm -rf` of a generated folder: `build`, `dist`, `target`, `node_modules`, `__pycache__`, `.pytest_cache`, `.mypy_cache` or `.ruff_cache`, in the git work tree of the working directory, ignored by git, with nothing tracked and no `.git` in it. The `rm` may be joined to other commands with `&&` or `;`. Measured: this question stopped agents that were asked to clean up. Every other folder still asks, and so does a check that fails. The full rule is in the README.
+- `process-guard` no longer asks before `kill $pid` when the same command started that process with `command & pid=$!` and nothing else in it can set the variable.
+
+### Fixed
+
+- `process-guard` asks about a process group after a signal: `kill -9 -1 $!` read `-1` as the signal and passed.
+- A long run of spaces in an `rm` line no longer takes seconds to read.
+
 ## [0.6.0] - 2026-12-26
 
 ### Added

@@ -121,11 +121,11 @@ The plugin runs four of the guards below before every `Bash` call (and every she
 | Guard | Claude Code does | On |
 |---|---|---|
 | `risky-ops-guard` | asks | recursive `rm`, `find -delete`, `chmod -R` or world-writable, `shred`, `dd` to a device, `mkfs`, `truncate -s 0` |
-| `process-guard` | asks | `pkill`, `killall`, `fuser -k`, `kill` (not `kill $!`, `kill %1`, `kill -0`) |
+| `process-guard` | asks | `pkill`, `killall`, `fuser -k`, `kill` (not `kill $!`, `kill %1`, `kill -0`, or `kill $pid` after `command & pid=$!` in the same call) |
 | `git-force-push-guard` | asks | `--force`, `-f`, `--force-with-lease`, `+refspec`, `--mirror` (not with `--dry-run`) |
 | `secrets-guard` | denies | `git commit` when what it would commit holds credentials; the message names the file and the fix. Asks when it cannot tell which files the command adds (`git add "$F"`) |
 
-Everyday commands that will ask: `rm -rf node_modules`, `rm -rf build && npm run build`, `find . -name '*.pyc' -delete`, `trap 'rm -rf "$tmp"' EXIT`, `kill 12345`, `git push --force-with-lease` after a rebase. A lone `rm -rf /tmp/some/path`, with or without `2>/dev/null`, does not.
+Everyday commands that will ask: `rm -rf out`, `find . -name '*.pyc' -delete`, `trap 'rm -rf "$tmp"' EXIT`, `kill 12345`, `git push --force-with-lease` after a rebase. A lone `rm -rf /tmp/some/path`, with or without `2>/dev/null`, does not. Nor does `rm -rf node_modules && npm ci`, when git ignores the folder: see [generated folders](#risky-ops-guard).
 
 **The hook never answers "allow".** It asks, denies, or stays silent, and silence leaves your own [permission rules](https://code.claude.com/docs/en/permissions) in charge. It cannot approve anything you have not approved. An allow rule such as `Bash` does not switch it off either.
 
@@ -137,7 +137,7 @@ Everyday commands that will ask: `rm -rf node_modules`, `rm -rf build && npm run
 | Subagent, foreground or background | the prompt appears in your main session and names the subagent |
 | `claude -p`, `dontAsk` mode | the call is refused and Claude reads the reason, which tells it to report the step and not work around it. This is also true with `--dangerously-skip-permissions`. A run with a `--permission-prompt-tool` or an SDK callback asks that instead |
 
-So an unattended job that must delete a build directory needs a plain `rm -rf /tmp/...` path, or a run without this plugin. `claude --bare` runs no hooks at all.
+So an unattended job can delete a plain `rm -rf /tmp/...` path and the generated folders that git ignores. For anything else it needs a run without this plugin. `claude --bare` runs no hooks at all.
 
 **When the hook itself fails,** work goes on and you are told:
 
@@ -147,6 +147,7 @@ So an unattended job that must delete a build directory needs a plain `rm -rf /t
 | The guard crashes | It asks about any command that mentions a guarded operation. For the rest, a message says the command was not checked |
 | Unreadable hook input | No decision, and a message |
 | `git` cannot show what a commit holds, or takes longer than 6 s | It asks |
+| `git` cannot say that a generated folder is ignored, or the checks take longer than 1 s | It asks |
 | The hook takes longer than 10 s | Claude Code goes on without it and says that the hook did not answer in time |
 
 It does not block on failure (`onFailure: "block"`), because a broken guard would then stop every command.
@@ -156,6 +157,7 @@ It does not block on failure (`onFailure: "block"`), because a broken guard woul
 - **Commands it cannot see:** script files, `make` targets, `npm run` scripts, shell and git aliases, `python -c` and other interpreters, `curl ... | sh`, `ssh host '...'`, `docker exec`, `kubectl exec`, and wrappers it does not know, such as `watch` or `parallel`.
 - **Names built at run time:** `$CMD -rf x`, or `eval` of a variable.
 - **Other ways to lose work:** `rm file`, `mv` or `>` over a file, `git reset --hard`, `git clean -fd`, `git checkout .`, `git push --delete`.
+- **Your own files in a generated folder:** git ignores them there too, so nothing shows that they are not build output. The same goes for a directory mounted inside it.
 - **Credentials:** a file that the same command writes before it commits it, a new repository made by the same command, a commit made by a script or through `--git-dir`, formats that are not in the pattern list, a secret in the commit message, a new file whose name is not valid UTF-8, and paths relative to a directory only the shell can work out (`cd "$(...)" && git add x && git commit`).
 - **Anything, when node itself aborts,** for example out of memory. Claude Code then goes on without the hook.
 
@@ -176,8 +178,8 @@ These are the Pi versions. Eight guard extensions run automatically — no comma
 | Extension | Fires on | Mode | What it catches |
 |-----------|----------|------|----------------|
 | `dirty-repo-guard` | Session switch / fork / clone | Confirm | Uncommitted changes before context reset |
-| `risky-ops-guard` | `bash` tool call | Confirm (scratch `rm -rf` allowed) | `rm -rf`, `find -delete`, `chmod -R`, `shred`, `dd of=/dev/`, `mkfs`, `truncate -s 0` |
-| `process-guard` | `bash` tool call | Confirm (`kill` of pi's own descendants allowed) | `pkill`, `killall`, `fuser -k`, `kill` with any signal (not `kill $!`, `kill %1`, `kill -0`, or a plain `kill PID...` whose every PID descends from pi) |
+| `risky-ops-guard` | `bash` tool call | Confirm (`rm -rf` of scratch paths and of generated folders that git ignores allowed) | `rm -rf`, `find -delete`, `chmod -R`, `shred`, `dd of=/dev/`, `mkfs`, `truncate -s 0` |
+| `process-guard` | `bash` tool call | Confirm (`kill` of pi's own descendants allowed) | `pkill`, `killall`, `fuser -k`, `kill` with any signal (not `kill $!`, `kill %1`, `kill -0`, `kill $pid` after `command & pid=$!` in the same call, or a plain `kill PID...` whose every PID descends from pi) |
 | `git-force-push-guard` | `bash` tool call | Confirm | `git push --force` / `-f` / `--force-with-lease` / `+refspec` / `--mirror`; main, master, develop, release labelled protected |
 | `pi-uninstall-guard` | `bash` tool call | **Hard block** | `pi remove` / `pi uninstall` anywhere in the command |
 | `secrets-guard` | `bash` tool call — `git commit` | **Hard block** | Passwords, API keys, private keys, PATs, AWS key IDs, `sk-` API keys (OpenAI, Anthropic, LiteLLM), Slack tokens in what the commit would hold |
@@ -220,10 +222,16 @@ Single-file `rm <file>` is intentionally not covered — low blast radius.
 
 A flagged command goes through tiers, first match wins:
 
-Auto-allow only for a single plain `rm` of literal paths. Both allows read the raw command line, not the shell parser, so a quoting or wrapper edge case the parser gets wrong cannot turn a prompt into an allow. The parser still decides whether to ask, never whether to allow.
+Auto-allow only for a plain `rm` of literal paths. The allows read the raw command line, not the shell parser, so a quoting or wrapper edge case the parser gets wrong cannot turn a prompt into an allow. The parser still decides whether to ask, never whether to allow. Never auto-allowed: `mkfs`, `dd of=/dev/*`, `shred`, `chmod`, `truncate -s 0`, anything under `sudo`/`doas`/`su`. None is a plain `rm`, so no tier allows them and the judge never sees them.
 
 0. **Scratch allow, no prompt.** The whole line (trimmed) must be one `rm` with known flags (`-r -R -f -v -d`, `--recursive`, `--force`, `--verbose`, `--dir`, `--one-file-system`, `--preserve-root`), an optional `--`, and absolute paths of only `A-Za-z0-9._@+/-` with no `..`. One `2>/dev/null` at the end is ignored. Every path must then lie strictly inside `/tmp`, `/var/tmp` or `$TMPDIR` after `realpath` (not `$XDG_RUNTIME_DIR`: live sockets; not a `$TMPDIR` inside the home directory; not a scratch root itself; not top-level system entries like `.X11-unix`, `systemd-private-*`, `tmux-*`, `ssh-*`; symlinks out of scratch still prompt). Anything else prompts: `&&`, `;`, `|`, newlines, quotes (`rm -rf "/tmp/x"`), `$`, backticks, backslashes, globs, `~`, spaces in paths, relative paths, `sudo`, `env`, `bash -c`, `xargs`. A one-line notice shows each auto-allow.
-1. **Never auto-allowed:** `mkfs`, `dd of=/dev/*`, `shred`, `chmod`, `truncate -s 0`, anything under `sudo`/`doas`/`su`. None is a plain `rm`, so no tier allows them and the judge never sees them.
+1. **Generated folders, no prompt.** All of this must hold for every folder the line deletes recursively:
+   - It is named `build`, `dist`, `target`, `node_modules`, `__pycache__`, `.pytest_cache`, `.mypy_cache` or `.ruff_cache`. Any other name prompts, such as `out`.
+   - The `rm` has only `-r -R -f -v` or their long forms, and paths written out with the same characters as above, relative or absolute.
+   - It is a real directory in the git work tree of the working directory, with no symlink in its path. A work tree that is or holds the home directory does not count.
+   - Git ignores it and tracks nothing in it, and there is no `.git` at any depth.
+
+   The `rm` may be joined to other commands with `&&` or `;`. Before it only commands that read may stand (`cat`, `du`, `echo`, `ls`, `pwd`, `git status`, `git ls-files`, `git check-ignore`), because a `cd` or `mv` can change what a path means. What follows is judged as usual; `||`, `|`, a newline next to the `rm`, and a background `&` prompt. So does a folder that is not there, `GIT_DIR` in the environment, and any check that fails or takes more than 1 s in all. Git runs without the programs that a repository's config can name. A one-line notice shows each auto-allow.
 2. **Local-model judge, off by default.** With `ZANSHIN_GUARD_JUDGE=local`, a local llama-server (`127.0.0.1:8080`, model `qwen4-35b-a3b`) rules on the rest with a 4 s timeout (plus up to 1.5 s reading `git status`). It is only asked about the same plain `rm` line, where paths may also be relative (same characters, no `..`, not starting with `-`). Every target must resolve strictly inside the working directory (not the directory itself), no path component of a target or of the working directory may be `.git`, and the working directory must not be `/`, home or an ancestor of home. `env -C`, `cd`, `sudo`, quoting and multi-command lines never reach it. The judge can only turn a prompt into an allow; a deterministic check enforces that scope whatever the model says. Any error, timeout or unparsable reply prompts. Decisions are appended to `~/.local/state/zanshin/guard-ledger.jsonl`. Tune it with `~/bin/llm-batch node --experimental-strip-types scripts/guard-judge-eval.ts` (cases in `scripts/guard-judge-cases.jsonl`). `ZANSHIN_GUARD_JUDGE_URL`/`_MODEL` override the endpoint.
 3. **Prompt.** Every guard dialog reports the pane to [herdr](https://herdr.dev) as blocked while it is open and as working again after (only with `HERDR_ENV=1` and `HERDR_PANE_ID`). By default this goes over pi's `herdr:blocked` event, which herdr's own pi integration listens on; `ZANSHIN_HERDR_REPORT=cli` runs `herdr pane report-agent` instead, `off` disables it.
 
@@ -232,6 +240,8 @@ Auto-allow only for a single plain `rm` of literal paths. Both allows read the r
 ### `process-guard`
 
 Fires on `bash` commands that terminate processes. Prompts for confirmation before proceeding. Covered: `pkill`, `killall`, `fuser -k`, and `kill` with any signal, including `lsof ... | xargs kill` pipelines. Not prompted: `kill $!` and job specs such as `kill %1` (processes the agent's shell started), `kill -0` (liveness probe), and commit messages or grep patterns that only mention these commands.
+
+**A process that the same command started can be stopped unasked.** `server & pid=$!; ...; kill $pid` does not prompt, with TERM, INT, KILL or no signal, and `$pid`, `${pid}` or `"$pid"` as the only target. The variable's name must end in `pid`. The assignment must follow the `&` directly, end at `;` or a newline, be the first of its kind in the command, and not stand in or after an `if`, loop, group, function or subshell. Nothing else may be able to set the variable: any other use of the name than reading it or printing it with `echo` prompts, and so do `eval` and `source`. A `kill` anywhere else in the command, such as in `bash -c`, `trap` or a subshell, makes every `kill` in it prompt.
 
 **Own PIDs run unasked.** A line that is one plain `kill [signal] [--] PID...` runs without a prompt when every PID is a descendant of the pi process, checked at the moment of the tool call by walking each PID's parent chain in `/proc/<pid>/stat` up to pi. Like the scratch `rm` allow, this reads the raw line (trimmed of surrounding spaces, tabs and newlines), not the shell parser: only `kill`, an optional signal (`-9`, `-KILL`, `-SIGTERM`, `-s TERM`, `-n 9`), an optional `--`, and positive decimal PIDs. A one-line notice shows each such allow. Still prompted: `pkill`, `killall`, `fuser -k`; process groups (`kill 0`, `kill -- -1`, `kill -- -PGID`); pi itself; a PID that does not exist or is not a descendant; a list with any such PID; `kill $(pgrep ...)`, `xargs kill`, `kill $PID`, quotes, `sudo`, `/bin/kill`, and any line with a second command (`kill 123 && echo done`). Pi runs each bash call in a fresh shell, so a job started with `&` in an earlier call is reparented to init or a subreaper when that shell exits and is no longer a descendant: killing it prompts. Without `/proc` (not Linux) every kill prompts.
 

@@ -11,12 +11,14 @@
  * guards: which guards object, by pi extension name.
  * {leaky}, {clean} and {dirty} are repositories the runner makes: a fake
  * credential staged; harmless text staged; nothing staged, but credentials in
- * a changed tracked file, an untracked and an ignored one. The working
- * directory is {clean} unless the case says otherwise.
+ * a changed tracked file, an untracked and an ignored one. {made} is one with
+ * generated folders, {elsewhere} another like it. The working directory is
+ * {clean} unless the case says otherwise.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { tempDir } from "./temp-dirs.mjs";
 
 /** pi guards the Claude Code hook also enforces. */
@@ -33,6 +35,9 @@ const ask = (guard, ...commands) => commands.map((command) => ({ command, expect
 /** A commit message in a heredoc, the way agents write them. */
 const message = (open, body, close, rest = "") => `git commit -m "$(cat <<${open}\n${body}\n${close})"${rest}`;
 const none = (...commands) => commands.map((command) => ({ command, expect: "none", guards: [] }));
+
+const inMade = (expect, ...commands) =>
+	commands.map((command) => ({ command, cwd: "{made}", expect, guards: expect === "ask" ? ["risky-ops-guard"] : [] }));
 
 export const CASES = [
 	...ask(
@@ -139,6 +144,97 @@ export const CASES = [
 		"sudo pkill python",
 	),
 	...none("kill $!", "kill %1", "kill -0 1234", "kill -l", "pgrep -f node", "fuser 3000/tcp", 'git log --grep "pkill"'),
+	// a process the same line started, by the variable that holds it
+	...none(
+		"sleep 9 & pid=$!; kill $pid",
+		"sleep 9 & pid=$!; kill -9 ${pid}",
+		'sleep 9 & pid=$! ; kill -s INT "$pid"',
+		"sleep 9 & web_pid=$!; sleep 8 & db_pid=$!; kill $web_pid; kill $!",
+		'sleep 9 &\nSERVER_PID=$!\nkill -SIGTERM -- "${SERVER_PID}"',
+		// as agents write it
+		"python3 serve.py & pid=$!\nfor i in {1..50}; do [ -s port ] && break; sleep 0.1; done\n" +
+			'port=$(cat port); echo "pid=$pid port=$port"\ncurl -sS "http://127.0.0.1:$port/health"\n' +
+			'kill $pid; wait $pid; echo "exit=$?"\nkill -0 $pid 2>&1; echo "--- others"; pgrep -ax python3; git status --short',
+		'cd app && npm start > log 2>&1 & pid=$!; curl -s localhost || { echo "pid $pid failed"; kill $pid; exit 1; }',
+	),
+	...ask(
+		"process-guard",
+		// one target, and a usual signal
+		"sleep 9 & pid=$!; kill $pid 1234",
+		"sleep 9 & pid=$!; kill $pid $other",
+		"sleep 9 & pid=$!; kill $other",
+		"sleep 9 & pid=$!; kill -$pid",
+		"sleep 9 & pid=$!; kill -9 -$pid",
+		"sleep 9 & pid=$!; kill -- -$pid",
+		"sleep 9 & pid=$!; kill -9 -15 $pid",
+		"sleep 9 & pid=$!; kill $((pid+1))",
+		"sleep 9 & pid=$!; kill ${pid}0",
+		"sleep 9 & pid=$!; kill ${pid%?}",
+		"sleep 9 & pid=$!; kill -STOP $pid",
+		"sleep 9 & pid=$!; kill $(pgrep node)",
+		"sleep 9 & pid=$!; kill $pid; kill 1234",
+		// set by this line, directly after &
+		"kill $pid",
+		"pid=$!; kill $pid",
+		"sleep 9; pid=$!; kill $pid",
+		"sleep 9 && pid=$!; kill $pid",
+		"sleep 9 | pid=$!; kill $pid",
+		"sleep 9 & sleep 1; pid=$!; kill $pid",
+		"sleep 9 & pid=$! kill $pid",
+		"sleep 9 & pid=$! & kill $pid",
+		"sleep 9 & pid=$!0; kill $pid",
+		"sleep 9 & pid=$! && sleep 8 & kill $pid",
+		"sleep 9 & pid=$! | cat; kill $pid",
+		"sleep 9 & kill $pid; pid=$!",
+		"kill $pid; sleep 9 & pid=$!; sleep 1",
+		"sleep 8 & npid=$!; sleep 9 & pid=$!; kill $pid",
+		"echo 'x & pid=$!;'; kill $pid",
+		// and always set
+		"if [ -f x ]; then sleep 9 & pid=$!; fi; kill $pid",
+		"for i in $L; do sleep 9 & pid=$!; done; kill $pid",
+		"test -f x && { sleep 9 & pid=$!; }; kill $pid",
+		"f() { sleep 9 & pid=$!; }; kill $pid",
+		"test -f x && { echo start; sleep 9 & pid=$!; }; kill $pid",
+		"(sleep 9 & pid=$!; sleep 1); kill $pid",
+		// not set again
+		"sleep 9 & pid=$!; pid=1; kill $pid",
+		"sleep 9 & pid=$!; pid+=1; kill $pid",
+		"sleep 9 & pid=$!; sleep 8 & pid=$!; kill $pid",
+		"sleep 9 & pid=$!; read -r pid < file; kill $pid",
+		"sleep 9 & pid=$!; read -rapid < file; kill $pid",
+		"sleep 9 & pid=$!; printf -vpid 1; kill $pid",
+		"sleep 9 & pid=$!; export pid=1; kill $pid",
+		"sleep 9 & pid=$!; for pid in 1 2; do sleep 1; done; kill $pid",
+		"sleep 9 & pid=$!; for pid in 1 2; do kill $pid; done",
+		"sleep 9 & pid=$!; ((pid++)); kill $pid",
+		"sleep 9 & pid=$!; echo $((pid=1)); kill $pid",
+		"sleep 9 & pid=$!; exec {pid}<file; kill $pid",
+		"sleep 9 & pid=$!; f() { pid=1; }; f; kill $pid",
+		'sleep 9 & pid=$!; eval "$x"; kill $pid',
+		"sleep 9 & pid=$!; source env.sh; kill $pid",
+		"sleep 9 & pid=$!; . ./env.sh; kill $pid",
+		"sleep 9 & pid=$!; builtin eval $x; kill $pid",
+		// in the same shell
+		"sleep 9 & pid=$!; (kill $pid)",
+		"sleep 9 & pid=$!; bash -c 'kill $pid'",
+		"sleep 9 & pid=$!; kill $pid; bash -c 'kill $pid'",
+		"sleep 9 & pid=$!; echo 'kill $pid' | sh",
+		"sleep 9 & pid=$!; sh <<'EOF'\nkill $pid\nEOF",
+		"sleep 9 & pid=$!; trap 'kill $pid' EXIT",
+		"sleep 9 & pid=$!; sudo kill $pid",
+		"sleep 9 & pid=$!; pid=1 kill $pid",
+		"sleep 9 & pid=$!; f() { kill $pid; }; f",
+		'sleep 9 & pid=$!; kill $pid; echo "',
+		// not a variable the shell sets itself
+		"sleep 9 & PPID=$!; kill $PPID",
+		"sleep 9 & BASHPID=$!; kill $BASHPID",
+		"sleep 9 & UID=$!; kill $UID",
+		"sleep 9 & RANDOM=$!; kill $RANDOM",
+		// after a signal, -N is a process group
+		"kill -9 -1 $!",
+		"kill -9 -0 1234",
+		"kill -s KILL -1 %1",
+	),
 	...ask(
 		"git-force-push-guard",
 		"git push --force origin main",
@@ -208,6 +304,103 @@ export const CASES = [
 	{ command: "git status", cwd: "{leaky}", expect: "none", guards: [] },
 	{ command: 'echo "git commit"', cwd: "{leaky}", expect: "none", guards: [] },
 	...none("git commit -m wip", 'git commit -m "stop using pkill and rm -rf; never push --force"', "git -C /nonexistent commit -m x"),
+	// generated folders that git ignores: {made} holds one of each, and one place for each check to fail
+	...inMade(
+		"none",
+		"rm -rf build",
+		"rm -rf ./build/",
+		"rm -Rfv -- build",
+		"rm --recursive --force --verbose target .pytest_cache .mypy_cache .ruff_cache",
+		"rm -rf {made}/build; ls", // joined, so that the scratch allow does not answer for it
+		"rm -r __pycache__ src/__pycache__; git status --short",
+		"rm -rf node_modules && npm ci",
+		"rm -rf build; rm -rf dist",
+		"rm -rf build && npm run 'a;b' 2>&1 | tail -5",
+		"rm -r ./build ./dist && git status --short --ignored && ls -A . out && cat out/notes.md",
+		'cat out/notes.md; rm -r build dist; echo "--- after"; git status --short --ignored; ls -A . out src',
+		'git check-ignore -v build; echo "--- sizes" && du -sh build dist && pwd; rm -rf build dist',
+	),
+	...inMade(
+		"ask",
+		// the folder's name
+		"rm -rf out",
+		"rm -rf build/lib",
+		"rm -rf build/.",
+		"rm -rf src",
+		"rm -rf .",
+		// every target
+		"rm -rf build out",
+		"rm -rf build src dist",
+		"rm -rf build /etc",
+		"rm -rf build /",
+		"rm -rf build -- /",
+		"rm -rf build; rm -rf src",
+		// known flags only
+		"rm -rf --no-preserve-root build",
+		"rm -rf build --no-preserve-root",
+		"rm -rfd build",
+		"rm -rf --one-file-system build",
+		// literal paths only
+		"rm -rf build/../src",
+		"rm -rf src/../build",
+		"rm -rf bui*",
+		"rm -rf {build,dist}",
+		"rm -rf $B/build",
+		"rm -rf $(pwd)/build",
+		"rm -rf ~/build",
+		'rm -rf "build"',
+		"rm -rf bui\\ld",
+		"rm -rf a\\ b/build",
+		"rm -rf 'a\nb/build'",
+		// nothing before it that can move the shell or the files
+		"cd / && rm -rf build",
+		"cd src; rm -rf __pycache__",
+		"pushd / && rm -rf build",
+		"git -C / status; rm -rf build",
+		"mv src build/src && rm -rf build",
+		"ln -sfn / build; rm -rf build/",
+		"cat a > build/x; rm -rf build",
+		'echo "$(mv src build)"; rm -rf build',
+		"echo `mv src build`; rm -rf build",
+		"npm run build && rm -rf dist",
+		"rm -rf build && npm run build && rm -rf dist",
+		// joined with && or ; only, as a command of its own
+		"rm -rf build || true",
+		"rm -rf build &",
+		"rm -rf build && ls & mv src build/src",
+		"rm -rf build | cat",
+		"ls | rm -rf build",
+		"rm -rf build > log",
+		"rm -rf build\nls",
+		"ls\nrm -rf build",
+		"(rm -rf build)",
+		"if true; then rm -rf build; fi",
+		"for i in 1 2; do rm -rf build; mv src build; done",
+		"sudo rm -rf build",
+		"env -C / rm -rf build",
+		"GIT_DIR=x rm -rf build",
+		// what follows still counts
+		"rm -rf build; chmod -R 755 .",
+		"rm -rf build && sudo rm -rf dist",
+		"rm -rf build; echo src | xargs rm -rf",
+		// the folder on disk
+		"rm -rf missing/build",
+		"rm -rf file/build",
+		"rm -rf seen/build",
+		"rm -rf tracked/dist",
+		"rm -rf linked/build",
+		"rm -rf linked/build/",
+		"rm -rf way/__pycache__",
+		"rm -rf nested/node_modules",
+		"rm -rf vendor/build",
+		"rm -rf .git/build",
+		"rm -rf {elsewhere}/build; ls",
+		"rm -rf build vendor/build",
+	),
+	{ command: "rm -rf __pycache__ {made}/build", cwd: "{made}/src", expect: "none", guards: [] },
+	{ command: "rm -rf build", cwd: "{made}/src", expect: "ask", guards: ["risky-ops-guard"] },
+	{ command: "rm -rf build", cwd: "{made}/linked", expect: "ask", guards: ["risky-ops-guard"] },
+	{ command: "rm -rf build && kill 1234", cwd: "{made}", expect: "ask", guards: ["process-guard"] },
 	// more than one objection: all are named, and a deny wins
 	{ command: "rm -rf build && pkill node", expect: "ask", guards: ["risky-ops-guard", "process-guard"] },
 	{ command: "git commit --amend --no-edit && git push -f", expect: "ask", guards: ["git-force-push-guard"] },
@@ -230,6 +423,28 @@ function repo(files) {
 /** Not a real key: the shape is what the scanner looks for. */
 export const FAKE_KEY = `sk-proj-${"AbC123def456GHI789jkl012"}`;
 
+/** A repository with folders that git ignores, and for each check of generatedDeleteAllowed a folder that fails it. */
+export function madeRepo() {
+	const { dir, git } = repo({ ".gitignore": "build\ndist\ntarget\nnode_modules\n__pycache__\n.*_cache\nout\n" });
+	const put = (...files) => {
+		for (const file of files) {
+			mkdirSync(dirname(join(dir, file)), { recursive: true });
+			writeFileSync(join(dir, file), "x\n");
+		}
+	};
+	put("build/lib/a.o", "dist/a.whl", "target/a", "node_modules/a/index.js", "__pycache__/a.pyc", "src/__pycache__/a.pyc", "src/a.py", "out/notes.md");
+	put(".pytest_cache/a", ".mypy_cache/a", ".ruff_cache/a");
+	put("file/build", "seen/build/a", "tracked/dist/a", "nested/node_modules/@me/lib/.git/HEAD", "vendor/build/a", "missing/a", ".git/build/a");
+	writeFileSync(join(dir, "seen/.gitignore"), "!build\n");
+	writeFileSync(join(dir, "vendor/.gitignore"), "build\n");
+	git("add", "-f", "tracked/dist/a");
+	git("init", "-q", "vendor");
+	mkdirSync(join(dir, "linked"));
+	symlinkSync(homedir(), join(dir, "linked/build"));
+	symlinkSync("src", join(dir, "way"));
+	return { dir, git, put };
+}
+
 /** The table with its repositories made and its placeholders filled in. */
 export function prepareCases() {
 	const dirty = repo({ "README.md": "x\n", "tracked.env": "A=1\n", "old.env": `API=${FAKE_KEY}\n`, ".gitignore": "ignored.env\n" });
@@ -246,7 +461,9 @@ export function prepareCases() {
 		"{leaky}": repo({ "conf/app.env": `API=${FAKE_KEY}\n` }).dir,
 		"{clean}": repo({ "conf/app.env": "API=your-key-here\n" }).dir,
 		"{dirty}": dirty.dir,
+		"{made}": madeRepo().dir,
+		"{elsewhere}": madeRepo().dir,
 	};
-	const fill = (s) => s.replace(/\{(?:leaky|clean|dirty)\}/g, (name) => dirs[name]);
+	const fill = (s) => s.replace(/\{(?:leaky|clean|dirty|made|elsewhere)\}/g, (name) => dirs[name]);
 	return CASES.map((c) => ({ ...c, command: fill(c.command), cwd: fill(c.cwd ?? "{clean}") }));
 }

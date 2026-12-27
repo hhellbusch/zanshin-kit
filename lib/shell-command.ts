@@ -23,7 +23,8 @@
  * No relative imports here, so tests can load this file with plain
  * `node --experimental-strip-types`.
  */
-import { readFileSync, realpathSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 
@@ -564,7 +565,7 @@ function hasFlag(args: Argv, short: string, long?: string): boolean {
  * with a newline, `;`, `|`, quote, `$` or backtick leaves a word their strict
  * patterns reject, and a parser edge case cannot become an allow.
  */
-const rawWords = (line: string): string[] => line.replace(/^[ \t\n]+|[ \t\n]+$/g, "").split(/[ \t]+/);
+const rawWords = (line: string): string[] => line.replace(/^[ \t\n]+|(?<![ \t\n])[ \t\n]+$/g, "").split(/[ \t]+/);
 
 // -- git -----------------------------------------------------------------------
 
@@ -769,15 +770,18 @@ export function commitScans(line: string, cwd: string): CommitScan[] {
 
 // -- process-guard ---------------------------------------------------------------
 
-/** process-guard: label for a command that terminates processes, or null. */
-export function killLabel(cmd: Argv): string | null {
+/**
+ * process-guard: label for a command that terminates processes, or null.
+ * `job` is the variable that holds a process the same line started (jobVariable).
+ */
+export function killLabel(cmd: Argv, job: string | null = null): string | null {
 	const name = base(cmd[0]);
 	if (name === "pkill") return "pkill (kills every process matching a pattern)";
 	if (name === "killall") return "killall (kills every process with a name)";
 	if (name === "fuser") return hasFlag(cmd.slice(1), "k", "--kill") ? "fuser -k (kills processes using a file or port)" : null;
 	if (name !== "kill") return null;
 
-	let signal = "TERM";
+	let signal: string | undefined;
 	const targets: string[] = [];
 	for (let k = 1; k < cmd.length; k++) {
 		const a = cmd[k];
@@ -788,18 +792,54 @@ export function killLabel(cmd: Argv): string | null {
 		if (a === "-l" || a === "-L" || a === "--list" || a === "--table") return null; // lists signal names
 		if (a === "-s" || a === "-n" || a === "--signal") signal = cmd[++k] ?? signal;
 		else if (a.startsWith("--signal=")) signal = a.slice("--signal=".length);
-		else if (a.startsWith("-")) signal = a.slice(1); // -9, -KILL, -SIGTERM
-		else targets.push(a);
+		else if (a.startsWith("-") && signal === undefined) signal = a.slice(1); // -9, -KILL, -SIGTERM
+		else targets.push(a); // after a signal, -1 and -PGID are process groups
 	}
-	signal = signal.toUpperCase().replace(/^SIG/, "");
+	signal = (signal ?? "TERM").toUpperCase().replace(/^SIG/, "");
 	if (signal === "0") return null; // liveness probe; delivers nothing
 	// $! and job specs (%1) name processes this shell started -- the agent's own.
 	if (targets.length > 0 && targets.every((t) => t === "$!" || /^%(?:\d+|%|\+|-)?$/.test(t))) return null;
+	const isJob = targets.length === 1 && [`$${job}`, `\${${job}}`].includes(targets[0]);
+	if (job && isJob && /^(?:TERM|INT|KILL|15|2|9)$/.test(signal)) return null;
 	return `kill -${signal} ${targets.join(" ") || "(PIDs from stdin)"}`;
 }
 
+/**
+ * The variable that holds a process `line` starts itself: NAME in its first
+ * `command & NAME=$!`. Null unless this holds for the whole line:
+ *   - the assignment always runs, in this shell: no `if`, loop, group,
+ *     function or subshell starts before it, and it ends at `;` or a newline
+ *     (in `NAME=$! && b &` it would run in the background);
+ *   - each `kill` comes after it, as a command of its own: not in a subshell,
+ *     `bash -c` or `trap`, nor behind a wrapper, where NAME may differ;
+ *   - nothing else can set NAME: no `eval` or `source`, and every other word
+ *     with the name in it reads it (`$NAME`) or is text for `echo`.
+ * NAME must end in "pid", which leaves out the variables a shell sets itself.
+ */
+function jobVariable(line: string): string | null {
+	const name = /(?<![&|<>\\])&[ \t\n]*([A-Za-z_]\w*)=\$!(?=[ \t]*[;\n])/.exec(line)?.[1] ?? "";
+	if (!/pid$/i.test(name) || /^(?:BASH|P)PID$/.test(name)) return null;
+	const otherUse = new RegExp(`(?<!\\$|\\$\\{)${name}`);
+	const reading: { open?: boolean } = {};
+	let set = false;
+	for (const argv of splitCommands(line, reading)) {
+		const text = argv.join(" ");
+		if (!set && !SUBSHELL.has(argv) && text === `${name}=$!`) {
+			set = true;
+			continue;
+		}
+		if (!set && (KEYWORDS.has(argv[0]) || /^(?:for|case|select|function|coproc)$/.test(argv[0]))) return null;
+		const lead = unwrap(argv)[0] ?? "";
+		if (lead === "echo" && !PIPED_TO.has(argv)) continue;
+		if (/^(?:eval|source|\.)$/.test(lead) || otherUse.test(text)) return null;
+		if (text.includes("kill") && (!set || argv[0] !== "kill" || SUBSHELL.has(argv))) return null;
+	}
+	return set && !reading.open ? name : null;
+}
+
 export function detectKill(line: string): string | null {
-	return firstLabel(line, killLabel);
+	const job = jobVariable(line);
+	return firstLabel(line, (cmd) => killLabel(cmd, job));
 }
 
 /** A signal as `-s`/`-n` take it or `-<signal>` carries it: a number or a name (9, KILL, SIGTERM). */
@@ -976,11 +1016,11 @@ const ANY_PATH = /^(?:\/|[A-Za-z0-9._@+])[A-Za-z0-9._@+/-]*$/;
  * the parser's idea of the command: every allow below stands on it, so a
  * quoting or wrapper edge case the parser gets wrong cannot become an allow.
  */
-function plainRmPaths(line: string, pathRe: RegExp): string[] | null {
+function plainRmPaths(line: string, pathRe: RegExp, flagRe = RM_FLAG): string[] | null {
 	const words = rawWords(line);
 	if (words[0] !== "rm") return null;
 	let i = 1;
-	while (i < words.length && RM_FLAG.test(words[i])) i++;
+	while (i < words.length && flagRe.test(words[i])) i++;
 	if (words[i] === "--") i++;
 	const paths = words.slice(i);
 	if (paths.length === 0 || !paths.every((p) => pathRe.test(p) && !p.split("/").includes(".."))) return null;
@@ -1008,6 +1048,94 @@ export function scratchDeleteAllowed(line: string, env: NodeJS.ProcessEnv = proc
 			roots.some((root) => real.startsWith(root + sep) && !SYSTEM_SCRATCH_ENTRY.test(real.slice(root.length + 1)))
 		);
 	});
+}
+
+/** Folders that build tools and package managers fill, and can fill again. */
+const GENERATED = new Set(["build", "dist", "target", "__pycache__", "node_modules", ".pytest_cache", ".mypy_cache", ".ruff_cache"]);
+/** A command that changes nothing, with plain or simply quoted words. Only these may stand before the `rm`. */
+const READS_ONLY = /^[ \t]*(?:cat|du|echo|ls|pwd|git (?:status|ls-files|check-ignore))(?:[ \t]+(?:[\w.@+/=:,-]+|"[\w.@+/=:, -]*"))*[ \t]*$/;
+/** All checks of generatedDeleteAllowed together, in ms. */
+const GENERATED_BUDGET_MS = 1000;
+
+/**
+ * What the recursive deletes in `line` delete, or null when one of them is not
+ * a plain `rm` (plainRmPaths) of folders named in GENERATED. Reads the raw
+ * text, one command at a time, for as long as each is such an `rm` or changes
+ * nothing: a `cd`, `mv` or `ln` before an `rm` could change what its paths
+ * mean. What follows is judged as a command line of its own, and must not hold
+ * a `&`: in `rm -rf build && a & mv src build` the delete runs beside the `mv`.
+ */
+function generatedTargets(line: string): string[] | null {
+	const targets: string[] = [];
+	let rest = line;
+	for (;;) {
+		const part = /^([^;&]*)(?:;|&&|$)/.exec(rest);
+		if (!part) break;
+		const paths = plainRmPaths(part[1], ANY_PATH, /^(?:-[rRfv]+|--(?:recursive|force|verbose))$/);
+		if (!paths && !READS_ONLY.test(part[1])) break;
+		targets.push(...(paths ?? []));
+		rest = rest.slice(part[0].length);
+	}
+	const generated = targets.length > 0 && targets.every((t) => GENERATED.has(basename(t)));
+	const background = /(?<![&>])&(?![&>])/.test(rest);
+	return generated && !background && !detectRiskyOp(rest) ? targets : null;
+}
+
+/** Is there a `.git` at any depth in `dir`? Does not follow symlinks; `rm` does not either. */
+function holdsGit(dir: string, deadline: number): boolean {
+	if (Date.now() > deadline) throw new Error("too slow");
+	return readdirSync(dir, { withFileTypes: true }).some(
+		(e) => e.name === ".git" || (e.isDirectory() && holdsGit(join(dir, e.name), deadline)),
+	);
+}
+
+/**
+ * risky-ops-guard allow: does `line` delete only generated folders that git
+ * ignores? Each target (generatedTargets) must be a real directory, with no
+ * symlink in its path, in the same git work tree as `cwd`, ignored, and with
+ * nothing tracked and no `.git` in it. A work tree that is or holds the home
+ * directory does not count: a dotfiles repository often ignores everything.
+ * A check that fails or runs out of time means no.
+ *
+ * Git runs here before anyone approved the command. So it must not start a
+ * program or a download that the repository's config names, and it must not
+ * answer for another repository that the environment points to.
+ */
+export function generatedDeleteAllowed(line: string, cwd: string): boolean {
+	const targets = generatedTargets(line);
+	if (!targets) return false;
+	if (["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"].some((name) => process.env[name] !== undefined)) return false;
+	const deadline = Date.now() + GENERATED_BUDGET_MS;
+	const git = (dir: string, ...args: string[]): string =>
+		execFileSync("git", ["-c", "core.fsmonitor=false", ...args], {
+			cwd: dir,
+			env: { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none" },
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "ignore"],
+			timeout: Math.max(1, deadline - Date.now()),
+			killSignal: "SIGKILL",
+		});
+	const workTree = (dir: string): string => git(dir, "rev-parse", "--show-toplevel").slice(0, -1);
+	try {
+		const here = realpathSync(cwd);
+		const root = workTree(here);
+		if (`${realpathSync(homedir())}/`.startsWith(`${root}/`)) return false;
+		return targets.every((target) => {
+			const path = resolve(here, target);
+			const parent = dirname(path);
+			const name = basename(path);
+			return (
+				path.startsWith(`${root}/`) &&
+				realpathSync.native(path) === path &&
+				workTree(parent) === root &&
+				git(parent, "check-ignore", "--", name) !== "" && // it fails when the folder is not ignored
+				git(parent, "ls-files", "--", name) === "" && // check-ignore looks for tracked files too, but only as a side effect
+				!holdsGit(path, deadline)
+			);
+		});
+	} catch {
+		return false;
+	}
 }
 
 /**
