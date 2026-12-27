@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-26
+
 ### Changed
 
 - `risky-ops-guard` no longer asks before `rm -rf` of a generated folder: `build`, `dist`, `target`, `node_modules`, `__pycache__`, `.pytest_cache`, `.mypy_cache` or `.ruff_cache`, in the git work tree of the working directory, ignored by git, with nothing tracked and no `.git` in it. The `rm` may be joined to other commands with `&&` or `;`. Measured: this question stopped agents that were asked to clean up. Every other folder still asks, and so does a check that fails. The full rule is in the README.
@@ -160,7 +162,8 @@ First tagged release.
 
 - Helm kihon: values are for what varies, not a control panel.
 
-[Unreleased]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.3.1...v0.4.0
