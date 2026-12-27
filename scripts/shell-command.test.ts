@@ -84,7 +84,7 @@ test("process guard: quoted mentions, probes and own jobs pass", () => {
 		"grep -rn pkill extensions/",
 		"kill -0 1234",
 		"kill -l",
-		"kill $!",
+		"sleep 9 & kill $!", // alone it asks: zsh reads $! as 0 when this shell has no job
 		"kill -9 %1",
 		"pgrep -f node",
 		"fuser 3000/tcp",

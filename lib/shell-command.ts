@@ -23,7 +23,8 @@
  * No relative imports here, so tests can load this file with plain
  * `node --experimental-strip-types`.
  */
-import { readFileSync, realpathSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 
@@ -60,6 +61,8 @@ const WRAPPERS = new Map<string, WrapperOptions>(Object.entries({
 	nice: { valued: "n", longValued: ["adjustment"] },
 	ionice: { flags: "t", valued: "cnp", longFlags: ["ignore"], longValued: ["class", "classdata"] },
 	nohup: {},
+	noglob: {}, // zsh
+	nocorrect: {},
 	setsid: { flags: "cfw", longFlags: ["ctty", "fork", "wait"] },
 	command: { flags: "p" },
 	builtin: {},
@@ -239,11 +242,18 @@ function feedsShell(owner: Argv): boolean {
  * a shell): a `cd` there does not move the commands after it.
  */
 const SUBSHELL = new WeakSet<Argv>();
+/**
+ * Commands after a `cmd &` in the same shell, so that `$!` is that process. One
+ * inside ( ), an `if` or a loop counts up to its end: the shell outside does
+ * not have it, or it may not have started.
+ */
+const AFTER_JOB = new WeakSet<Argv>();
 
 /**
  * Split a command line into simple commands. Nested commands (substitutions,
  * heredoc scripts) follow the command that contains them. `reading.open` is
- * set when a quote or parenthesis never closes: a syntax error, or misread.
+ * set when a quote or parenthesis never closes (a syntax error, or misread),
+ * and at an empty substitution.
  */
 export function splitCommands(line: string, reading: { open?: boolean } = {}): Argv[] {
 	const out: Argv[] = [];
@@ -255,6 +265,8 @@ export function splitCommands(line: string, reading: { open?: boolean } = {}): A
 	let inWord = false;
 	let quoted = false; // any part of the current word is quoted
 	let depth = 0; // ( ) nesting
+	let level = 0; // ( ), `if` and loop nesting
+	let job = Infinity; // the outermost level with a `cmd &` so far
 	let last: Argv | undefined; // the command that just ended
 	let pipedFrom: Argv | undefined; // set between `|` and the next command
 	// What the next completed word is: an argument, a redirect target (dropped), a here-string, or a heredoc delimiter.
@@ -277,11 +289,19 @@ export function splitCommands(line: string, reading: { open?: boolean } = {}): A
 		if (end >= line.length) reading.open = true;
 		return end;
 	};
+	/** The shell leaves nothing of an empty substitution, so ``rm is rm: not a word this can read. */
+	const notEmpty = (from: number, to: number) => {
+		if (line.slice(from, to).trim() === "") reading.open = true;
+	};
 	const subshell = (body: string) => {
 		for (const cmd of splitCommands(body, reading)) {
 			SUBSHELL.add(cmd);
 			out.push(cmd);
 		}
+	};
+	const leave = () => {
+		level = Math.max(0, level - 1);
+		if (level < job) job = Infinity;
 	};
 	const endCommand = () => {
 		endWord();
@@ -290,6 +310,9 @@ export function splitCommands(line: string, reading: { open?: boolean } = {}): A
 		hereStrings.length = 0;
 		if (argv.length > 0) {
 			if (depth !== 0) SUBSHELL.add(argv);
+			if (/^(?:if|for|while|until)$/.test(argv[0])) level++;
+			if (/^(?:fi|done)$/.test(argv[0])) leave();
+			if (level >= job) AFTER_JOB.add(argv);
 			out.push(argv);
 			if (pipedFrom) {
 				PIPED_FROM.set(argv, pipedFrom);
@@ -351,6 +374,7 @@ export function splitCommands(line: string, reading: { open?: boolean } = {}): A
 			i = end;
 		} else if (c === "`") {
 			const end = closed(closeBacktick(line, i));
+			notEmpty(i + 1, end);
 			nested.push(backtickBody(line, i, end));
 			word += line.slice(i, end + 1);
 			inWord = true;
@@ -358,6 +382,7 @@ export function splitCommands(line: string, reading: { open?: boolean } = {}): A
 		} else if (after === "(" && (c === "$" || c === "<" || c === ">")) {
 			// $(...), <(...), >(...) also mid-word (x=<(cmd)); $(( )) too, see substitutionsIn
 			const end = closed(closeParen(line, i + 1));
+			notEmpty(i + 2, end);
 			nested.push(line.slice(i + 2, end));
 			word += line.slice(i, end + 1);
 			inWord = true;
@@ -372,10 +397,15 @@ export function splitCommands(line: string, reading: { open?: boolean } = {}): A
 			i = readHeredocs(i);
 		} else if (c === ";" || c === "|" || c === "(" || c === ")" || (c === "&" && after !== ">")) {
 			endCommand();
-			if (c === "(") depth++;
-			else if (c === ")") depth--;
-			else if (c === "|" && after === "|") i++;
+			if (c === "(") {
+				depth++;
+				level++;
+			} else if (c === ")") {
+				depth--;
+				leave();
+			} else if (c === "|" && after === "|") i++;
 			else if (c === "|") pipedFrom = last;
+			else if (c === "&" && after !== "&" && !/[&|;]/.test(line[i - 1] ?? "")) job = Math.min(job, level);
 		} else if (c === ">" || c === "<" || c === "&") {
 			// A bare fd number before the operator (2>, 1>&2) is not an argument.
 			if (inWord && /^\d+$/.test(word)) {
@@ -489,6 +519,7 @@ function pipedScripts(argv: Argv): string[] {
 /** One simple command from splitCommands: its unwrapped form to `out`, the fallback reading to `unsure` if needed. */
 function addSegment(argv: Argv, out: Argv[], depth: number, unsure?: Argv[]): void {
 	const { cmd, sure } = unwrapped(argv);
+	if (AFTER_JOB.has(argv)) AFTER_JOB.add(cmd);
 	addCommand(cmd, out, depth, unsure);
 	if (depth < 4 && runsStdin(cmd)) {
 		for (const script of pipedScripts(argv)) out.push(...commandsIn(script, depth + 1, unsure));
@@ -515,7 +546,9 @@ function addCommand(cmd: Argv, out: Argv[], depth: number, unsure?: Argv[]): voi
 		out.push(...commandsIn(args.join(" "), depth + 1, unsure));
 	} else if (name === "trap") {
 		const args = cmd[1] === "--" ? cmd.slice(2) : cmd.slice(1);
-		if (args.length > 1 && !args[0].startsWith("-")) out.push(...commandsIn(args[0], depth + 1, unsure));
+		const script = args.length > 1 && !args[0].startsWith("-") ? commandsIn(args[0], depth + 1, unsure) : [];
+		if (AFTER_JOB.has(cmd)) for (const c of script) AFTER_JOB.add(c); // it runs in this shell
+		out.push(...script);
 	} else if (name === "find") {
 		cmd.forEach((a, k) => {
 			if (!/^-(?:exec|execdir|ok|okdir)$/.test(a)) return;
@@ -564,7 +597,7 @@ function hasFlag(args: Argv, short: string, long?: string): boolean {
  * with a newline, `;`, `|`, quote, `$` or backtick leaves a word their strict
  * patterns reject, and a parser edge case cannot become an allow.
  */
-const rawWords = (line: string): string[] => line.replace(/^[ \t\n]+|[ \t\n]+$/g, "").split(/[ \t]+/);
+const rawWords = (line: string): string[] => line.replace(/^[ \t\n]+|(?<![ \t\n])[ \t\n]+$/g, "").split(/[ \t]+/);
 
 // -- git -----------------------------------------------------------------------
 
@@ -769,37 +802,88 @@ export function commitScans(line: string, cwd: string): CommitScan[] {
 
 // -- process-guard ---------------------------------------------------------------
 
-/** process-guard: label for a command that terminates processes, or null. */
-export function killLabel(cmd: Argv): string | null {
+/**
+ * process-guard: label for a command that terminates processes, or null.
+ * `job` is the variable that holds a process the same line started
+ * (jobVariable). `$!` needs a job of this shell (AFTER_JOB): without one zsh
+ * reads it as 0, its own process group.
+ */
+export function killLabel(cmd: Argv, job: string | null = null): string | null {
 	const name = base(cmd[0]);
 	if (name === "pkill") return "pkill (kills every process matching a pattern)";
 	if (name === "killall") return "killall (kills every process with a name)";
 	if (name === "fuser") return hasFlag(cmd.slice(1), "k", "--kill") ? "fuser -k (kills processes using a file or port)" : null;
 	if (name !== "kill") return null;
 
-	let signal = "TERM";
-	const targets: string[] = [];
-	for (let k = 1; k < cmd.length; k++) {
+	// One option for the signal, then targets: whatever follows is one too, and -1 or -PGID a process group.
+	let signal: string | undefined;
+	let k = 1;
+	for (; cmd[k]?.startsWith("-") && signal === undefined; k++) {
 		const a = cmd[k];
-		if (a === "--") {
-			targets.push(...cmd.slice(k + 1));
-			break;
-		}
 		if (a === "-l" || a === "-L" || a === "--list" || a === "--table") return null; // lists signal names
-		if (a === "-s" || a === "-n" || a === "--signal") signal = cmd[++k] ?? signal;
-		else if (a.startsWith("--signal=")) signal = a.slice("--signal=".length);
-		else if (a.startsWith("-")) signal = a.slice(1); // -9, -KILL, -SIGTERM
-		else targets.push(a);
+		if (a === "--") break;
+		if (a === "-s" || a === "-n" || a === "--signal") signal = cmd[++k];
+		else signal = a.replace(/^--signal=|^-/, ""); // -9, -KILL, -SIGTERM
 	}
-	signal = signal.toUpperCase().replace(/^SIG/, "");
-	if (signal === "0") return null; // liveness probe; delivers nothing
+	const another = cmd[k] !== "--" && cmd[k]?.startsWith("-"); // bash: kill -0 -s 9 PID sends 9
+	if (cmd[k] === "--") k++;
+	const targets = cmd.slice(k);
+	signal = (signal ?? "TERM").toUpperCase().replace(/^SIG/, "");
+	if (signal === "0" && !another) return null; // liveness probe; delivers nothing
 	// $! and job specs (%1) name processes this shell started -- the agent's own.
-	if (targets.length > 0 && targets.every((t) => t === "$!" || /^%(?:\d+|%|\+|-)?$/.test(t))) return null;
+	if (targets.length > 0 && targets.every((t) => (t === "$!" && AFTER_JOB.has(cmd)) || /^%(?:\d+|%|\+|-)?$/.test(t))) return null;
+	const isJob = targets.length === 1 && [`$${job}`, `\${${job}}`].includes(targets[0]);
+	if (job && isJob && /^(?:TERM|INT|KILL|15|2|9)$/.test(signal)) return null;
 	return `kill -${signal} ${targets.join(" ") || "(PIDs from stdin)"}`;
 }
 
+/** Commands that set a variable whose name can be put together at run time (`read ${n}d`). */
+const SETS_BY_NAME =
+	/^(?:(?:eval|source|\.|read|mapfile|readarray|declare|typeset|local|export|readonly|integer|float|let|getopts|unset|vared|emulate)(?: |$)|(?:printf?|wait) -|set [-+]A)/;
+/** Expansions that can do so too: arithmetic, `$'...'`, `${!n}` and zsh's `${(P)n}`. */
+const EXPANDS_NAME = /\$['[]|\(\(|\$\{[!(]/;
+
+/**
+ * The variable that holds a process `line` starts itself: NAME in its first
+ * `command & NAME=$!`. Null unless this holds for the whole line:
+ *   - the assignment always runs, in this shell: no `if`, loop, group,
+ *     function or subshell starts before it, and it ends at `;` or a newline
+ *     (in `NAME=$! && b &` it would run in the background);
+ *   - each `kill` comes after it, as a command of its own: not in a subshell,
+ *     `bash -c` or `trap`, nor behind a wrapper, where NAME may differ;
+ *   - nothing else can set NAME: anywhere in the raw line, its letters stand
+ *     only in the assignment, in `$NAME` or `${NAME}`, and in the exact text
+ *     `echo "NAME=$NAME`, where the quote before it rules out an assignment.
+ *     What can set a variable without spelling its name asks as well
+ *     (SETS_BY_NAME, EXPANDS_NAME).
+ * NAME must end in "pid", which leaves out the variables a shell sets itself.
+ */
+function jobVariable(line: string): string | null {
+	const name = /(?<![&|<>\\])&[ \t\n]*([A-Za-z_]\w*)=\$!(?=[ \t]*[;\n])/.exec(line)?.[1] ?? "";
+	if (!/pid$/i.test(name) || /^(?:BASH|P)PID$/.test(name) || EXPANDS_NAME.test(line)) return null;
+	const reads = new RegExp(`(?:\\becho "${name}=)?\\$(?:${name}(?!\\w)|\\{${name}\\})`, "g");
+	const others = line.replace(reads, " ").replace(/\\\n|["'\\]/g, ""); // p""id is pid
+	if (others.split(name).length !== 2) return null; // more than the assignment
+	const reading: { open?: boolean } = {};
+	let set = false;
+	for (const argv of splitCommands(line, reading)) {
+		const text = argv.join(" ");
+		if (!set && !SUBSHELL.has(argv) && text === `${name}=$!`) {
+			set = true;
+			continue;
+		}
+		if (!set && (KEYWORDS.has(argv[0]) || /^(?:for|case|select|function|coproc)$/.test(argv[0]))) return null;
+		const cmd = unwrap(argv);
+		if (SETS_BY_NAME.test(cmd.join(" "))) return null;
+		if (cmd[0] === "echo" && !PIPED_TO.has(argv)) continue; // it may print "killed"
+		if (text.includes("kill") && (!set || argv[0] !== "kill" || SUBSHELL.has(argv))) return null;
+	}
+	return set && !reading.open ? name : null;
+}
+
 export function detectKill(line: string): string | null {
-	return firstLabel(line, killLabel);
+	const job = jobVariable(line);
+	return firstLabel(line, (cmd) => killLabel(cmd, job));
 }
 
 /** A signal as `-s`/`-n` take it or `-<signal>` carries it: a number or a name (9, KILL, SIGTERM). */
@@ -976,11 +1060,11 @@ const ANY_PATH = /^(?:\/|[A-Za-z0-9._@+])[A-Za-z0-9._@+/-]*$/;
  * the parser's idea of the command: every allow below stands on it, so a
  * quoting or wrapper edge case the parser gets wrong cannot become an allow.
  */
-function plainRmPaths(line: string, pathRe: RegExp): string[] | null {
+function plainRmPaths(line: string, pathRe: RegExp, flagRe = RM_FLAG): string[] | null {
 	const words = rawWords(line);
 	if (words[0] !== "rm") return null;
 	let i = 1;
-	while (i < words.length && RM_FLAG.test(words[i])) i++;
+	while (i < words.length && flagRe.test(words[i])) i++;
 	if (words[i] === "--") i++;
 	const paths = words.slice(i);
 	if (paths.length === 0 || !paths.every((p) => pathRe.test(p) && !p.split("/").includes(".."))) return null;
@@ -1008,6 +1092,85 @@ export function scratchDeleteAllowed(line: string, env: NodeJS.ProcessEnv = proc
 			roots.some((root) => real.startsWith(root + sep) && !SYSTEM_SCRATCH_ENTRY.test(real.slice(root.length + 1)))
 		);
 	});
+}
+
+/** Folders that build tools and package managers fill, and can fill again. */
+const GENERATED = new Set(["build", "dist", "target", "__pycache__", "node_modules", ".pytest_cache", ".mypy_cache", ".ruff_cache"]);
+/** All checks of generatedDeleteAllowed together, in ms. */
+const GENERATED_BUDGET_MS = 1000;
+
+/**
+ * What `line` deletes, or null unless it starts with a plain `rm`
+ * (plainRmPaths) of folders named in GENERATED. The `rm` comes first, so no
+ * `cd` or `mv` can change what its paths mean. What follows after `&&` or `;`
+ * is judged as a command line of its own, and must not hold a `&`: in
+ * `rm -rf build && a & mv src build` the delete runs beside the `mv`.
+ */
+function generatedTargets(line: string): string[] | null {
+	const [, rm = "", rest = ""] = /^([^;&]*)(?:(?:;|&&)(.*))?$/s.exec(line) ?? [];
+	const targets = plainRmPaths(rm, ANY_PATH, /^(?:-[rRfv]+|--(?:recursive|force|verbose))$/);
+	if (!targets?.every((t) => GENERATED.has(basename(t))) || /(?<![&>])&(?![&>])/.test(rest) || detectRiskyOp(rest)) return null;
+	return targets;
+}
+
+/** Is there a `.git`, or a bare `NAME.git`, at any depth in `dir`? Does not follow symlinks; `rm` does not either. */
+function holdsGit(dir: string, deadline: number): boolean {
+	if (Date.now() > deadline) throw new Error("too slow");
+	return readdirSync(dir, { withFileTypes: true }).some(
+		(e) => e.name.endsWith(".git") || (e.isDirectory() && holdsGit(join(dir, e.name), deadline)),
+	);
+}
+
+/**
+ * risky-ops-guard allow: does `line` delete only generated folders that git
+ * ignores? Each target (generatedTargets) must be a real directory, with no
+ * symlink and no `.git` in its path, in the same git work tree as `cwd`,
+ * ignored, and with nothing tracked and no `.git` in it. A work tree that is
+ * or holds the home directory does not count: a dotfiles repository often
+ * ignores everything.
+ * A check that fails or runs out of time means no.
+ *
+ * Git runs here before anyone approved the command. So it must not start a
+ * program or a download that the repository's config names, and it must not
+ * answer for another repository that the environment points to.
+ */
+export function generatedDeleteAllowed(line: string, cwd: string): boolean {
+	const targets = generatedTargets(line);
+	if (!targets) return false;
+	if (["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"].some((name) => process.env[name] !== undefined)) return false;
+	const deadline = Date.now() + GENERATED_BUDGET_MS;
+	const git = (dir: string, ...args: string[]): string =>
+		execFileSync("git", ["-c", "core.fsmonitor=false", ...args], {
+			cwd: dir,
+			env: { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none" },
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "ignore"],
+			timeout: Math.max(1, deadline - Date.now()),
+			killSignal: "SIGKILL",
+		});
+	// With core.worktree set, git names a work tree even from inside the repository's own data: hence the second question.
+	const workTree = (dir: string): string => git(dir, "rev-parse", "--show-toplevel", "--is-inside-git-dir").replace(/\nfalse\n$/, "");
+	try {
+		const here = realpathSync(cwd);
+		const root = workTree(here);
+		if (`${realpathSync(homedir())}/`.startsWith(`${root}/`)) return false;
+		return targets.every((target) => {
+			const path = resolve(here, target);
+			const parent = dirname(path);
+			const name = basename(path);
+			return (
+				path.startsWith(`${root}/`) &&
+				!path.split("/").includes(".git") &&
+				realpathSync.native(path) === path &&
+				workTree(parent) === root &&
+				git(parent, "check-ignore", "--", name) !== "" && // it fails when the folder is not ignored
+				git(parent, "ls-files", "--", name) === "" && // check-ignore looks for tracked files too, but only as a side effect
+				!holdsGit(path, deadline)
+			);
+		});
+	} catch {
+		return false;
+	}
 }
 
 /**

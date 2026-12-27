@@ -1,17 +1,20 @@
 /**
- * risky-ops-guard tiers: scratch-space allow (tier 0), never-auto list, the
- * local-model judge (tier 2, stubbed fetch) and herdr blocked reporting
+ * risky-ops-guard tiers: scratch-space allow (tier 0), never-auto list,
+ * generated folders (tier 1; most cases are in guard-cases.mjs), the local-model
+ * judge (tier 2, stubbed fetch) and herdr blocked reporting
  * (tier 3). Offline: no Pi, no model, no herdr needed.
  * Run: node --experimental-strip-types --test scripts/guard-tiers.test.ts
  */
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { judgeCommand, judgeEnabled, parseVerdict } from "../lib/guard-judge.ts";
 import { askGuard, reportHerdrBlocked } from "../lib/guard-ui.ts";
-import { detectRiskyOp, judgeAllowBackstop, scratchDeleteAllowed, scratchRoots } from "../lib/shell-command.ts";
+import { detectRiskyOp, generatedDeleteAllowed, judgeAllowBackstop, scratchDeleteAllowed, scratchRoots } from "../lib/shell-command.ts";
+import { madeRepo } from "./guard-cases.mjs";
 import { tempDir } from "./temp-dirs.mjs";
 
 const env = {} as NodeJS.ProcessEnv; // fixed roots: /tmp and /var/tmp
@@ -234,6 +237,126 @@ test("tier 0 keeps system entries at the top of a scratch root asking", () => {
 		assert.ok(!scratchDeleteAllowed(cmd, env), cmd);
 	}
 	assert.ok(scratchDeleteAllowed("rm -rf /tmp/build/.cache", env), "dot dirs deeper down are fine");
+});
+
+// -- tier 1: generated folders ---------------------------------------------------
+
+const tier1 = (cmd: string, cwd: string) => generatedDeleteAllowed(cmd, cwd);
+/** Run `fn` with environment variables changed. */
+function withEnv(vars: Record<string, string>, fn: () => void): void {
+	const keep = Object.keys(vars).map((k) => [k, process.env[k]] as const);
+	Object.assign(process.env, vars);
+	try {
+		fn();
+	} finally {
+		for (const [k, v] of keep) if (v === undefined) delete process.env[k];
+		else process.env[k] = v;
+	}
+}
+
+test("tier 1: the names, and nothing near them", () => {
+	const { dir, put } = madeRepo();
+	writeFileSync(join(dir, ".gitignore"), "*\n"); // git ignores everything, so only the name decides
+	const names = ["build", "dist", "target", "__pycache__", "node_modules", ".pytest_cache", ".mypy_cache", ".ruff_cache"];
+	for (const name of names) assert.ok(tier1(`rm -rf ${name}`, dir), name);
+	for (const name of ["out", "src", "Build", "build2", "rebuild", ".build", "vendor", ".venv", "coverage", ".cache"]) {
+		put(`${name}/a`);
+		assert.ok(!tier1(`rm -rf ${name}`, dir), name);
+	}
+});
+
+test("tier 1: git runs no program that the repository names", () => {
+	const { dir, git } = madeRepo();
+	const ran = join(dir, "RAN");
+	const program = join(dir, "program.sh");
+	writeFileSync(program, `#!/bin/sh\ntouch '${ran}'\n`);
+	chmodSync(program, 0o755);
+	mkdirSync(join(dir, "hooks"));
+	for (const hook of ["post-index-change", "fsmonitor-watchman"]) symlinkSync(program, join(dir, "hooks", hook));
+	const settings = { "core.fsmonitor": program, "core.hooksPath": join(dir, "hooks"), "core.pager": program, "pager.ls-files": program, "alias.ls-files": `!${program}`, "alias.check-ignore": `!${program}` };
+	for (const [key, value] of Object.entries(settings)) git("config", key, value);
+	git("ls-files");
+	assert.ok(existsSync(ran), "git by itself does run it");
+	rmSync(ran);
+	assert.ok(tier1("rm -rf build", dir));
+	assert.ok(!existsSync(ran));
+	// an ignore list named by the config is only a list
+	git("config", "core.excludesFile", join(dir, "list"));
+	writeFileSync(join(dir, "list"), "src\n");
+	assert.ok(!tier1("rm -rf src", dir));
+});
+
+test("tier 1: the environment cannot make git answer for another repository", () => {
+	const { dir } = madeRepo();
+	const other = madeRepo().dir;
+	assert.ok(!tier1("rm -rf tracked/dist", dir));
+	for (const [name, value] of [["GIT_DIR", join(other, ".git")], ["GIT_WORK_TREE", other], ["GIT_INDEX_FILE", join(other, "none")], ["GIT_COMMON_DIR", join(other, ".git")]]) {
+		withEnv({ [name]: value }, () => {
+			assert.ok(!tier1("rm -rf build", dir), name);
+			assert.ok(!tier1("rm -rf tracked/dist", dir), name);
+		});
+	}
+	assert.ok(tier1("rm -rf build", dir));
+});
+
+test("tier 1: a folder laid out like a bare repository does not answer for the real one", () => {
+	const { dir, put } = madeRepo();
+	const bare = join(dir, "data");
+	execFileSync("git", ["init", "-q", "--bare", bare]);
+	writeFileSync(join(bare, "config"), `[core]\n\tbare = false\n\tworktree = ${dir}\n`);
+	writeFileSync(join(bare, "info", "exclude"), "*\n");
+	put("data/build/a");
+	assert.ok(!tier1("rm -rf build", bare));
+	assert.ok(!tier1("rm -rf data/build", dir));
+});
+
+test("tier 1: a work tree that is or holds the home directory asks", () => {
+	const { dir } = madeRepo();
+	withEnv({ HOME: dir }, () => assert.ok(!tier1("rm -rf build", dir)));
+	withEnv({ HOME: join(dir, "src") }, () => assert.ok(!tier1("rm -rf build", dir)));
+	withEnv({ HOME: dirname(dir) }, () => assert.ok(tier1("rm -rf build", dir)));
+});
+
+test("tier 1: odd working directories", () => {
+	const { dir, git, put } = madeRepo();
+	put("a b\nc\n/build/a", "a b\nc\n/x");
+	assert.ok(tier1("rm -rf build", join(dir, "a b\nc\n")), "spaces and newlines in the working directory");
+	const link = join(tempDir("zk-link-"), "link");
+	symlinkSync(dir, link);
+	assert.ok(tier1("rm -rf build", link), "a working directory reached through a symlink");
+	assert.ok(!tier1(`rm -rf ${link}/build; ls`, dir), "a target reached through one");
+	const plain = tempDir("zk-plain-");
+	mkdirSync(join(plain, "build"));
+	assert.ok(!tier1("rm -rf build", plain), "not a repository");
+	assert.ok(!tier1("rm -rf build", join(dir, "gone")), "no such directory");
+	// the work tree itself, and a second work tree inside it
+	git("commit", "-qm", "x");
+	git("worktree", "add", "-q", join(dir, "second/build"));
+	assert.ok(!tier1(`rm -rf ${dir}/second/build; ls`, join(dir, "second/build")));
+	assert.ok(!tier1("rm -rf second/build", dir));
+});
+
+test("tier 1: no git, a failing git or a slow git asks, and soon", () => {
+	const { dir } = madeRepo();
+	const bin = tempDir("zk-git-");
+	const git = join(bin, "git");
+	withEnv({ PATH: bin }, () => assert.ok(!tier1("rm -rf build", dir), "no git"));
+	writeFileSync(git, "#!/bin/sh\nexit 1\n");
+	chmodSync(git, 0o755);
+	withEnv({ PATH: bin }, () => assert.ok(!tier1("rm -rf build", dir), "failing"));
+	writeFileSync(git, "#!/bin/sh\ntrap '' TERM\nwhile :; do :; done\n");
+	const started = Date.now();
+	withEnv({ PATH: bin }, () => assert.ok(!tier1("rm -rf build dist target", dir), "slow"));
+	assert.ok(Date.now() - started < 3000);
+});
+
+test("tier 1: many targets or commands give up in time", () => {
+	const { dir } = madeRepo();
+	const started = Date.now();
+	for (const cmd of [`rm -rf${" build".repeat(30000)}`, "rm -rf build;".repeat(10000), `rm -rf x${" ".repeat(150000)}y`]) {
+		assert.ok(!tier1(cmd, dir), cmd.slice(0, 20));
+	}
+	assert.ok(Date.now() - started < 5000);
 });
 
 // -- tier 2 --------------------------------------------------------------------

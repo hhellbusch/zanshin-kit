@@ -11,6 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `/kihon attribution`: whose repository it is, which license it gets, how others' work is credited, and what never goes into an employer's or client's repository. Your name, accounts and licenses stay in a private file on each machine.
 
+## [0.6.1] - 2026-12-26
+
+### Changed
+
+- `risky-ops-guard` no longer asks before `rm -rf` of a generated folder: `build`, `dist`, `target`, `node_modules`, `__pycache__`, `.pytest_cache`, `.mypy_cache` or `.ruff_cache`, in the git work tree of the working directory, ignored by git, with nothing tracked and no `.git` in it. The `rm` must come first; other commands may follow after `&&` or `;`. Measured: this question stopped agents that were asked to clean up. Every other folder still asks, and so does a check that fails. An ignored folder can also hold files of your own, and those are then deleted without a question. The full rule is in the README.
+- `process-guard` no longer asks before `kill $pid` when the same command started that process with `command & pid=$!` and nothing else in it can set the variable.
+
+### Fixed
+
+- `process-guard` asks about a process group after a signal or a target: in `kill -9 -1 $!` and `kill $! -1` it read `-1` as the signal and passed.
+- `process-guard` asks about `kill $!` unless the same call has started a job before it in the same shell. Each call is a new shell, and without a job zsh reads `$!` as 0, which is the whole process group. So `server &` in one call and `kill $!` in the next now asks, and so does `(server &); kill $!`.
+- An empty substitution in front, as in ``` ``rm -rf src ```, no longer hides a command.
+- zsh's `noglob` and `nocorrect` in front no longer hide a command.
+- A long run of spaces in an `rm` line no longer takes seconds to read.
+
 ## [0.6.0] - 2026-12-26
 
 ### Added
@@ -154,7 +169,8 @@ First tagged release.
 
 - Helm kihon: values are for what varies, not a control panel.
 
-[Unreleased]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.3.1...v0.4.0
