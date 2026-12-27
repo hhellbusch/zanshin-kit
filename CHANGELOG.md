@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-27
+
+### Added
+
+- A default rule: what matters after this session (a rule, a reason, an open problem) goes into the project's own files, not only into the chat or the agent's own memory. Measured on one made-up project, 20 runs with one model: a rule the user mentioned in passing reached the project in 1 of 10 runs without it and in 10 of 10 with it.
+
 ## [0.7.0] - 2026-12-26
 
 ### Added
@@ -171,7 +177,8 @@ First tagged release.
 
 - Helm kihon: values are for what varies, not a control panel.
 
-[Unreleased]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/hhellbusch/zanshin-pi-extension/compare/v0.5.0...v0.6.0

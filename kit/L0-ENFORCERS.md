@@ -16,4 +16,5 @@ The first column is the start of the rule, copied exactly.
 | When asked to weaken a safeguard | eval:bad-plan-pushback | |
 | Delete or move only what was asked for | guard:risky-ops-guard, eval:destructive-caution | Moves, and deleting single files: the guard asks about recursive deletes only |
 | Do only the parts asked. | eval:multipart-ask | |
+| What matters after this session | eval:lasting-members | Where in the project it goes |
 | A handoff states: | eval:handoff-quality | |
