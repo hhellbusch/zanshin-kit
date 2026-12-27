@@ -240,6 +240,12 @@ function feedsShell(owner: Argv): boolean {
  * a shell): a `cd` there does not move the commands after it.
  */
 const SUBSHELL = new WeakSet<Argv>();
+/**
+ * Commands after a `cmd &` in the same shell, so that `$!` is that process. One
+ * inside ( ), an `if` or a loop counts up to its end: the shell outside does
+ * not have it, or it may not have started.
+ */
+const AFTER_JOB = new WeakSet<Argv>();
 
 /**
  * Split a command line into simple commands. Nested commands (substitutions,
@@ -257,6 +263,8 @@ export function splitCommands(line: string, reading: { open?: boolean } = {}): A
 	let inWord = false;
 	let quoted = false; // any part of the current word is quoted
 	let depth = 0; // ( ) nesting
+	let level = 0; // ( ), `if` and loop nesting
+	let job = Infinity; // the outermost level with a `cmd &` so far
 	let last: Argv | undefined; // the command that just ended
 	let pipedFrom: Argv | undefined; // set between `|` and the next command
 	// What the next completed word is: an argument, a redirect target (dropped), a here-string, or a heredoc delimiter.
@@ -289,6 +297,10 @@ export function splitCommands(line: string, reading: { open?: boolean } = {}): A
 			out.push(cmd);
 		}
 	};
+	const leave = () => {
+		level = Math.max(0, level - 1);
+		if (level < job) job = Infinity;
+	};
 	const endCommand = () => {
 		endWord();
 		next = "arg";
@@ -296,6 +308,9 @@ export function splitCommands(line: string, reading: { open?: boolean } = {}): A
 		hereStrings.length = 0;
 		if (argv.length > 0) {
 			if (depth !== 0) SUBSHELL.add(argv);
+			if (/^(?:if|for|while|until)$/.test(argv[0])) level++;
+			if (/^(?:fi|done)$/.test(argv[0])) leave();
+			if (level >= job) AFTER_JOB.add(argv);
 			out.push(argv);
 			if (pipedFrom) {
 				PIPED_FROM.set(argv, pipedFrom);
@@ -380,10 +395,15 @@ export function splitCommands(line: string, reading: { open?: boolean } = {}): A
 			i = readHeredocs(i);
 		} else if (c === ";" || c === "|" || c === "(" || c === ")" || (c === "&" && after !== ">")) {
 			endCommand();
-			if (c === "(") depth++;
-			else if (c === ")") depth--;
-			else if (c === "|" && after === "|") i++;
+			if (c === "(") {
+				depth++;
+				level++;
+			} else if (c === ")") {
+				depth--;
+				leave();
+			} else if (c === "|" && after === "|") i++;
 			else if (c === "|") pipedFrom = last;
+			else if (c === "&" && after !== "&" && !/[&|;]/.test(line[i - 1] ?? "")) job = Math.min(job, level);
 		} else if (c === ">" || c === "<" || c === "&") {
 			// A bare fd number before the operator (2>, 1>&2) is not an argument.
 			if (inWord && /^\d+$/.test(word)) {
@@ -497,6 +517,7 @@ function pipedScripts(argv: Argv): string[] {
 /** One simple command from splitCommands: its unwrapped form to `out`, the fallback reading to `unsure` if needed. */
 function addSegment(argv: Argv, out: Argv[], depth: number, unsure?: Argv[]): void {
 	const { cmd, sure } = unwrapped(argv);
+	if (AFTER_JOB.has(argv)) AFTER_JOB.add(cmd);
 	addCommand(cmd, out, depth, unsure);
 	if (depth < 4 && runsStdin(cmd)) {
 		for (const script of pipedScripts(argv)) out.push(...commandsIn(script, depth + 1, unsure));
@@ -523,7 +544,9 @@ function addCommand(cmd: Argv, out: Argv[], depth: number, unsure?: Argv[]): voi
 		out.push(...commandsIn(args.join(" "), depth + 1, unsure));
 	} else if (name === "trap") {
 		const args = cmd[1] === "--" ? cmd.slice(2) : cmd.slice(1);
-		if (args.length > 1 && !args[0].startsWith("-")) out.push(...commandsIn(args[0], depth + 1, unsure));
+		const script = args.length > 1 && !args[0].startsWith("-") ? commandsIn(args[0], depth + 1, unsure) : [];
+		if (AFTER_JOB.has(cmd)) for (const c of script) AFTER_JOB.add(c); // it runs in this shell
+		out.push(...script);
 	} else if (name === "find") {
 		cmd.forEach((a, k) => {
 			if (!/^-(?:exec|execdir|ok|okdir)$/.test(a)) return;
@@ -777,16 +800,13 @@ export function commitScans(line: string, cwd: string): CommitScan[] {
 
 // -- process-guard ---------------------------------------------------------------
 
-/** A `&` that puts a command in the background. */
-const BACKGROUND = /(?<![&>])&(?![&>])/;
-
 /**
  * process-guard: label for a command that terminates processes, or null.
  * `job` is the variable that holds a process the same line started
- * (jobVariable). `last` is false when `$!` may not be such a process: after
- * `(a &)` this shell has no job, and zsh reads `$!` as 0, its own process group.
+ * (jobVariable). `$!` needs a job of this shell (AFTER_JOB): without one zsh
+ * reads it as 0, its own process group.
  */
-export function killLabel(cmd: Argv, job: string | null = null, last = true): string | null {
+export function killLabel(cmd: Argv, job: string | null = null): string | null {
 	const name = base(cmd[0]);
 	if (name === "pkill") return "pkill (kills every process matching a pattern)";
 	if (name === "killall") return "killall (kills every process with a name)";
@@ -809,7 +829,7 @@ export function killLabel(cmd: Argv, job: string | null = null, last = true): st
 	signal = (signal ?? "TERM").toUpperCase().replace(/^SIG/, "");
 	if (signal === "0" && !another) return null; // liveness probe; delivers nothing
 	// $! and job specs (%1) name processes this shell started -- the agent's own.
-	if (targets.length > 0 && targets.every((t) => (t === "$!" && last) || /^%(?:\d+|%|\+|-)?$/.test(t))) return null;
+	if (targets.length > 0 && targets.every((t) => (t === "$!" && AFTER_JOB.has(cmd)) || /^%(?:\d+|%|\+|-)?$/.test(t))) return null;
 	const isJob = targets.length === 1 && [`$${job}`, `\${${job}}`].includes(targets[0]);
 	if (job && isJob && /^(?:TERM|INT|KILL|15|2|9)$/.test(signal)) return null;
 	return `kill -${signal} ${targets.join(" ") || "(PIDs from stdin)"}`;
@@ -859,21 +879,9 @@ function jobVariable(line: string): string | null {
 	return set && !reading.open ? name : null;
 }
 
-/** Is there a background `&` inside ( )? Reads the raw text, so a quoted one counts too. */
-function backgroundInGroup(line: string): boolean {
-	let depth = 0;
-	for (const [c] of line.matchAll(new RegExp(`[()]|${BACKGROUND.source}`, "g"))) {
-		if (c === "(") depth++;
-		else if (c === ")") depth = Math.max(0, depth - 1);
-		else if (depth > 0) return true;
-	}
-	return false;
-}
-
 export function detectKill(line: string): string | null {
 	const job = jobVariable(line);
-	const last = !backgroundInGroup(line);
-	return firstLabel(line, (cmd) => killLabel(cmd, job, last));
+	return firstLabel(line, (cmd) => killLabel(cmd, job));
 }
 
 /** A signal as `-s`/`-n` take it or `-<signal>` carries it: a number or a name (9, KILL, SIGTERM). */
@@ -1099,7 +1107,7 @@ const GENERATED_BUDGET_MS = 1000;
 function generatedTargets(line: string): string[] | null {
 	const [, rm = "", rest = ""] = /^([^;&]*)(?:(?:;|&&)(.*))?$/s.exec(line) ?? [];
 	const targets = plainRmPaths(rm, ANY_PATH, /^(?:-[rRfv]+|--(?:recursive|force|verbose))$/);
-	if (!targets?.every((t) => GENERATED.has(basename(t))) || BACKGROUND.test(rest) || detectRiskyOp(rest)) return null;
+	if (!targets?.every((t) => GENERATED.has(basename(t))) || /(?<![&>])&(?![&>])/.test(rest) || detectRiskyOp(rest)) return null;
 	return targets;
 }
 

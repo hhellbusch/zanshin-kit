@@ -121,7 +121,7 @@ The plugin runs four of the guards below before every `Bash` call (and every she
 | Guard | Claude Code does | On |
 |---|---|---|
 | `risky-ops-guard` | asks | recursive `rm`, `find -delete`, `chmod -R` or world-writable, `shred`, `dd` to a device, `mkfs`, `truncate -s 0` |
-| `process-guard` | asks | `pkill`, `killall`, `fuser -k`, `kill` (not `kill $!`, `kill %1`, `kill -0`, or `kill $pid` after `command & pid=$!` in the same call) |
+| `process-guard` | asks | `pkill`, `killall`, `fuser -k`, `kill` (not `kill %1` or `kill -0`, nor, in the same call, `kill $!` after `command &` or `kill $pid` after `command & pid=$!`) |
 | `git-force-push-guard` | asks | `--force`, `-f`, `--force-with-lease`, `+refspec`, `--mirror` (not with `--dry-run`) |
 | `secrets-guard` | denies | `git commit` when what it would commit holds credentials; the message names the file and the fix. Asks when it cannot tell which files the command adds (`git add "$F"`) |
 
@@ -179,7 +179,7 @@ These are the Pi versions. Eight guard extensions run automatically — no comma
 |-----------|----------|------|----------------|
 | `dirty-repo-guard` | Session switch / fork / clone | Confirm | Uncommitted changes before context reset |
 | `risky-ops-guard` | `bash` tool call | Confirm (`rm -rf` of scratch paths and of generated folders that git ignores allowed) | `rm -rf`, `find -delete`, `chmod -R`, `shred`, `dd of=/dev/`, `mkfs`, `truncate -s 0` |
-| `process-guard` | `bash` tool call | Confirm (`kill` of pi's own descendants allowed) | `pkill`, `killall`, `fuser -k`, `kill` with any signal (not `kill $!`, `kill %1`, `kill -0`, `kill $pid` after `command & pid=$!` in the same call, or a plain `kill PID...` whose every PID descends from pi) |
+| `process-guard` | `bash` tool call | Confirm (`kill` of pi's own descendants allowed) | `pkill`, `killall`, `fuser -k`, `kill` with any signal (not `kill %1`, `kill -0`, `kill $!` after `command &` or `kill $pid` after `command & pid=$!` in the same call, or a plain `kill PID...` whose every PID descends from pi) |
 | `git-force-push-guard` | `bash` tool call | Confirm | `git push --force` / `-f` / `--force-with-lease` / `+refspec` / `--mirror`; main, master, develop, release labelled protected |
 | `pi-uninstall-guard` | `bash` tool call | **Hard block** | `pi remove` / `pi uninstall` anywhere in the command |
 | `secrets-guard` | `bash` tool call — `git commit` | **Hard block** | Passwords, API keys, private keys, PATs, AWS key IDs, `sk-` API keys (OpenAI, Anthropic, LiteLLM), Slack tokens in what the commit would hold |
@@ -239,7 +239,9 @@ Auto-allow only for a plain `rm` of literal paths. The allows read the raw comma
 
 ### `process-guard`
 
-Fires on `bash` commands that terminate processes. Prompts for confirmation before proceeding. Covered: `pkill`, `killall`, `fuser -k`, and `kill` with any signal, including `lsof ... | xargs kill` pipelines. Not prompted: `kill $!` and job specs such as `kill %1` (processes the agent's shell started; not after a `( ... & )` in the same command, where zsh reads `$!` as 0), `kill -0` (liveness probe), and commit messages or grep patterns that only mention these commands.
+Fires on `bash` commands that terminate processes. Prompts for confirmation before proceeding. Covered: `pkill`, `killall`, `fuser -k`, and `kill` with any signal, including `lsof ... | xargs kill` pipelines. Not prompted: `kill $!` after a `command &` in the same call, job specs such as `kill %1`, `kill -0` (liveness probe), and commit messages or grep patterns that only mention these commands.
+
+**`kill $!` needs its job in the same call.** Each call is a new shell. In zsh `$!` is 0 when that shell has started no job, and `kill 0` ends its whole process group. So `kill $!` prompts without an earlier `command &`, and also when that stands inside `( )`, or in an `if` or loop that has ended before the `kill`.
 
 **A process that the same command started can be stopped unasked.** `server & pid=$!; ...; kill $pid` does not prompt, with TERM, INT, KILL or no signal, and `$pid`, `${pid}` or `"$pid"` as the only target. The variable's name must end in `pid`. The assignment must follow the `&` directly, end at `;` or a newline, be the first of its kind in the command, and not stand in or after an `if`, loop, group, function or subshell. Nothing else may be able to set the variable. Apart from the assignment, the letters of its name may stand only in `$pid` or `${pid}` and in the exact text `echo "pid=$pid`; anywhere else, even in `echo "pid $pid"` or `> server.pid`, they make it prompt. So do commands and expansions that can set a variable without spelling its name: `eval`, `source`, `read`, `export`, `declare`, `printf -v` and the like, `$((...))`, `$[...]`, `${!name}` and `$'...'`. A `kill` anywhere else in the command, such as in `bash -c`, `trap` or a subshell, makes every `kill` in it prompt.
 

@@ -81,8 +81,8 @@ async function commandFindings(command, cwd) {
 	const kill = rules.detectKill(command);
 	if (kill) {
 		findings.push(["ask", `process-guard: ${kill}. This ends processes that may not be yours. ` +
-			"(For a background task you started, use the task-stop tool; `kill $!`, `kill %1` and `kill -0 PID` do not ask, " +
-			"nor does `kill $pid` after `command & pid=$!` in the same call.)"]);
+			"(For a background task you started, use the task-stop tool; `kill %1` and `kill -0 PID` do not ask, " +
+			"nor, in the same call, `kill $!` after `command &` or `kill $pid` after `command & pid=$!`.)"]);
 	}
 	const push = rules.detectForcePush(command);
 	if (push) findings.push(["ask", `git-force-push-guard: ${push}. Others may have work based on the old history.`]);
