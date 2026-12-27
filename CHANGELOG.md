@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
 ### Added
 
 - Pull request checks in GitHub Actions: `npm test`, `tsc --noEmit` and a credential scan of the change. CI installs no package published less than 7 days ago; while the pinned Pi is younger than that, it tests with the newest Pi that is old enough and shows a warning.
