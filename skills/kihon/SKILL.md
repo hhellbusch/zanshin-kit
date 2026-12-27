@@ -4,7 +4,8 @@ description: >
   Basics / fixed forms (基本): shell, secrets, vault, sql, git, k8s, testing,
   lint, ansible, helm, kustomize, python, typescript, structured edit,
   attribution. Use when the user says /kihon, asks for strict mode, secret
-  hygiene or stack basics, needs a license, or publishes a repository.
+  hygiene or stack basics, needs a license, publishes a repository, or wants
+  someone else's code copied, adapted or finished.
 argument-hint: "[domain] [optional path or topic]"
 ---
 
