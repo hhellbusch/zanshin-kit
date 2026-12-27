@@ -107,9 +107,12 @@ test("auto mode: Claude Code judges kills and force-pushes; the hook still looks
 		assertContract(r);
 		const want = c.guards?.some((g) => g === "secrets-guard" || g === "risky-ops-guard") ? c.expect : "none";
 		assert.equal(decisionOf(r), want, c.command);
-		assert.doesNotMatch(r.stdout, /process-guard|git-force-push-guard/);
 		seen[want]++;
 	});
+	// an "ask" skips Claude Code's own check, so it names everything in the command
+	const both = await runHook(guardHook, { ...bash("rm -rf src && git push --force && kill 1234"), permission_mode: "auto" });
+	assert.equal(decisionOf(both), "ask");
+	for (const guard of ["risky-ops-guard", "git-force-push-guard", "process-guard"]) assert.match(both.stdout, new RegExp(guard));
 	assert.ok(seen.deny > 0 && seen.ask > 0 && seen.none > 0, JSON.stringify(seen));
 });
 
