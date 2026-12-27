@@ -11,7 +11,7 @@ Pitfall: work goes out without a license, so nobody may use it, or it carries so
 5. **Carrying on a peer's work or idea:** build on their commits, so they stay the authors, and put your changes on top. Name and link them in the pull request, and as co-authors when it is squashed, with an address you have verified. If only the idea is theirs, one line is enough: `Idea: <name, link>. Changed here: <what>.` Offer the improvement back.
 6. **Between open and closed work:** an open pattern taken into closed work gets a line, `Based on <link> at <commit>, <license>.` It shows later what was open first. The other way, take only the problem in general words, written anew: no files, names, numbers or pasted notes.
 7. **What AI wrote is said,** the way the repository already does it (disclosure page, commit trailer). It never replaces a person's credit.
-8. **A license can't be taken back.** Ask before the first one, before a different one, and before one that restricts what people may use the work for: that is no longer open source.
+8. **A license can't be taken back.** Ask before the first one, naming the license and the name in the copyright line. Ask before a different one, and before one that restricts what people may use the work for: that is no longer open source.
 
 ## Exceptions
 
